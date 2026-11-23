@@ -1,0 +1,992 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="shortcut icon" href="/images.png" type="image/png">
+  <title>ChatTG | Tránsito y Transporte de Girón</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+
+    :root {
+      /* Paleta Azul y Blanco Institucional */
+      --primary: #0056b3;
+      --primary-dark: #003875;
+      --primary-light: #e8f1fb;
+      --primary-hover: #004494;
+
+      --accent-blue: #0b72e7;
+      --accent-soft: #f4f8fe;
+
+      --bg: #f0f4f9;
+      --surface: #ffffff;
+      --surface-subtle: #f8fafc;
+      --border-color: #d1e0f0;
+      --border-soft: #e2ecf7;
+
+      --text: #0d253f;
+      --text-muted: #536d89;
+      --text-light: #7c94ae;
+
+      --bubble-user: #0056b3;
+      --bubble-user-text: #ffffff;
+      --bubble-agent: #ffffff;
+      --bubble-agent-border: #d0e1f3;
+      --bubble-agent-text: #0f2744;
+
+      --ok: #10b981;
+      --danger: #ef4444;
+      --danger-soft: #fef2f2;
+
+      --radius-lg: 16px;
+      --radius-md: 10px;
+      --radius-sm: 6px;
+
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: 'IBM Plex Mono', monospace;
+      --shadow-sm: 0 1px 3px rgba(0, 56, 130, 0.08);
+      --shadow-md: 0 4px 14px rgba(0, 56, 130, 0.09);
+      --shadow-lg: 0 12px 32px rgba(0, 56, 130, 0.12);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(at 0% 0%, rgba(11, 114, 231, 0.09) 0px, transparent 50%),
+        radial-gradient(at 100% 100%, rgba(0, 86, 179, 0.08) 0px, transparent 50%);
+      color: var(--text);
+      font-family: var(--font-sans);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: clamp(8px, 2vw, 24px);
+    }
+
+    .console {
+      width: 100%;
+      max-width: 980px;
+      height: calc(100vh - clamp(16px, 4vw, 48px));
+      min-height: 600px;
+      background: var(--surface);
+      border: 1.5px solid var(--border-color);
+      border-radius: var(--radius-lg);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: var(--shadow-lg);
+    }
+
+    /* ── Encabezado ── */
+    header {
+      background: #ffffff;
+      border-bottom: 2px solid var(--primary-light);
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      box-shadow: var(--shadow-sm);
+      z-index: 10;
+    }
+
+    .header-logo-wrap {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 48px;
+      height: 48px;
+      border-radius: var(--radius-md);
+      background: #ffffff;
+      border: 1px solid var(--border-color);
+      padding: 4px;
+      box-shadow: var(--shadow-sm);
+      flex-shrink: 0;
+    }
+
+    .header-logo-wrap img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+    }
+
+    .header-title {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .header-title .name-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .header-title .name {
+      font-size: 19px;
+      font-weight: 700;
+      color: var(--primary-dark);
+      letter-spacing: -0.01em;
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--primary-light);
+      color: var(--primary-dark);
+      font-weight: 500;
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--text-light);
+      transition: background 0.3s, box-shadow 0.3s;
+    }
+
+    .status-dot.online {
+      background: var(--ok);
+      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2);
+    }
+
+    .status-dot.offline {
+      background: var(--danger);
+      box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.2);
+    }
+
+    .header-title .sub {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .spacer {
+      flex: 1;
+    }
+
+    .icon-btn {
+      width: 38px;
+      height: 38px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-color);
+      background: var(--surface-subtle);
+      color: var(--primary);
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .icon-btn:hover {
+      background: var(--primary-light);
+      border-color: var(--primary);
+      color: var(--primary-dark);
+    }
+
+    /* ── Panel de Configuración ── */
+    .settings {
+      display: none;
+      background: var(--accent-soft);
+      border-bottom: 1px solid var(--border-color);
+      padding: 14px 20px;
+      flex-direction: column;
+      gap: 10px;
+      animation: fadeIn 0.2s ease-out;
+    }
+
+    .settings.open {
+      display: flex;
+    }
+
+    .settings-row {
+      display: flex;
+      gap: 10px;
+      align-items: flex-end;
+    }
+
+    .field {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .field label {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--primary-dark);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .field input {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      padding: 8px 12px;
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      background: #ffffff;
+      color: var(--text);
+      outline: none;
+    }
+
+    .field input:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 2px rgba(0, 86, 179, 0.15);
+    }
+
+    .btn {
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--primary);
+      background: var(--primary);
+      color: #ffffff;
+      cursor: pointer;
+      transition: background 0.2s;
+      white-space: nowrap;
+    }
+
+    .btn:hover {
+      background: var(--primary-hover);
+    }
+
+    .btn.btn-outline-danger {
+      background: #ffffff;
+      border-color: var(--danger);
+      color: var(--danger);
+    }
+
+    .btn.btn-outline-danger:hover {
+      background: var(--danger-soft);
+    }
+
+    /* ── Log de Mensajes ── */
+    .log {
+      flex: 1;
+      overflow-y: auto;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      background: linear-gradient(180deg, #ffffff 0%, var(--bg) 100%);
+    }
+
+    /* ── Bienvenida ── */
+    .welcome {
+      margin: auto 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      padding: 20px 10px;
+      animation: fadeIn 0.4s ease-out;
+    }
+
+    .welcome[hidden] {
+      display: none;
+    }
+
+    .welcome-logo-card {
+      width: 96px;
+      height: 96px;
+      border-radius: 20px;
+      background: #ffffff;
+      border: 2px solid var(--primary-light);
+      box-shadow: var(--shadow-md);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 8px;
+      margin-bottom: 16px;
+    }
+
+    .welcome-logo-card img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+    }
+
+    .welcome-badge {
+      display: inline-block;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--primary);
+      background: var(--primary-light);
+      padding: 4px 12px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+    }
+
+    .welcome h1 {
+      font-size: 26px;
+      font-weight: 700;
+      color: var(--primary-dark);
+      margin-bottom: 8px;
+    }
+
+    .welcome p {
+      max-width: 580px;
+      font-size: 14.5px;
+      color: var(--text-muted);
+      line-height: 1.6;
+    }
+
+    /* ── Mensajes ── */
+    .msg {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      max-width: 84%;
+      animation: fadeIn 0.25s ease-out;
+    }
+
+    .msg.user {
+      align-self: flex-end;
+      align-items: flex-end;
+    }
+
+    .msg.agent {
+      align-self: flex-start;
+      align-items: flex-start;
+    }
+
+    .msg.system {
+      align-self: center;
+      max-width: 90%;
+      text-align: center;
+    }
+
+    .msg .role {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-light);
+      padding: 0 4px;
+    }
+
+    .msg.user .bubble {
+      background: var(--bubble-user);
+      color: var(--bubble-user-text);
+      padding: 12px 18px;
+      border-radius: 14px 14px 2px 14px;
+      font-size: 14.5px;
+      line-height: 1.5;
+      box-shadow: 0 2px 8px rgba(0, 86, 179, 0.25);
+    }
+
+    .msg.agent .bubble {
+      background: var(--bubble-agent);
+      border: 1px solid var(--bubble-agent-border);
+      color: var(--bubble-agent-text);
+      padding: 14px 18px;
+      border-radius: 2px 14px 14px 14px;
+      font-size: 14.5px;
+      line-height: 1.65;
+      white-space: pre-wrap;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .msg.system .bubble {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--danger);
+      background: var(--danger-soft);
+      border: 1px solid rgba(239, 68, 68, 0.2);
+      padding: 8px 14px;
+      border-radius: var(--radius-sm);
+    }
+
+    /* ── Metadatos de Respuesta ── */
+    .message-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 10px;
+      padding: 2px 6px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-light);
+    }
+
+    .meta-mode {
+      background: var(--primary-light);
+      color: var(--primary-dark);
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 4px;
+    }
+
+    .source-list {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .source-caption {
+      color: var(--text-light);
+      font-weight: 500;
+    }
+
+    .source-item {
+      padding: 2px 6px;
+      border-left: 2px solid var(--primary);
+      background: #eef5fc;
+      color: var(--primary-dark);
+      border-radius: 0 4px 4px 0;
+    }
+
+    /* ── Indicador de Escritura ── */
+    .typing {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 12px 16px;
+      background: var(--surface);
+      border: 1px solid var(--border-color);
+      border-radius: 2px 14px 14px 14px;
+      width: fit-content;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .typing span {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--primary);
+      animation: pulse 1.2s infinite ease-in-out;
+    }
+
+    .typing span:nth-child(2) {
+      animation-delay: 0.15s;
+    }
+
+    .typing span:nth-child(3) {
+      animation-delay: 0.3s;
+    }
+
+    @keyframes pulse {
+
+      0%,
+      60%,
+      100% {
+        opacity: 0.3;
+        transform: scale(0.9);
+      }
+
+      30% {
+        opacity: 1;
+        transform: scale(1.1);
+      }
+    }
+
+    @keyframes fadeIn {
+      from {
+        opacity: 0;
+        transform: translateY(6px);
+      }
+
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    /* ── Sugerencias Rápidas (Chips) ── */
+    .prompts {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 10px 24px 12px;
+      background: #ffffff;
+      border-top: 1px solid var(--border-soft);
+    }
+
+    .chip {
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 6px 13px;
+      border-radius: 999px;
+      border: 1px solid var(--border-color);
+      background: #ffffff;
+      color: var(--primary-dark);
+      cursor: pointer;
+      transition: all 0.2s;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .chip:hover {
+      border-color: var(--primary);
+      background: var(--primary-light);
+      color: var(--primary-dark);
+      transform: translateY(-1px);
+    }
+
+    /* ── Compositor de Entrada ── */
+    .composer {
+      display: flex;
+      gap: 10px;
+      align-items: flex-end;
+      padding: 14px 24px 16px;
+      border-top: 1px solid var(--border-color);
+      background: #ffffff;
+    }
+
+    textarea#input {
+      flex: 1;
+      resize: none;
+      max-height: 140px;
+      min-height: 44px;
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.5;
+      padding: 10px 16px;
+      border: 1.5px solid var(--border-color);
+      border-radius: 22px;
+      background: var(--surface-subtle);
+      color: var(--text);
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+
+    textarea#input:focus {
+      border-color: var(--primary);
+      background: #ffffff;
+      box-shadow: 0 0 0 3px rgba(0, 86, 179, 0.12);
+    }
+
+    .send-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      border: none;
+      background: var(--primary);
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      box-shadow: 0 4px 10px rgba(0, 86, 179, 0.28);
+      transition: background 0.2s, transform 0.15s, box-shadow 0.2s;
+    }
+
+    .send-btn:hover:not(:disabled) {
+      background: var(--primary-hover);
+      transform: translateY(-1px);
+      box-shadow: 0 6px 14px rgba(0, 86, 179, 0.35);
+    }
+
+    .send-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+
+    @media (max-width: 640px) {
+      body {
+        padding: 0;
+      }
+
+      .console {
+        height: 100vh;
+        border-radius: 0;
+        border: none;
+      }
+
+      header {
+        padding: 10px 14px;
+      }
+
+      .log {
+        padding: 16px 14px;
+      }
+
+      .prompts {
+        padding: 8px 14px 10px;
+        overflow-x: auto;
+        flex-wrap: nowrap;
+      }
+
+      .chip {
+        flex: 0 0 auto;
+      }
+
+      .composer {
+        padding: 10px 14px 12px;
+      }
+
+      .msg {
+        max-width: 92%;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="console">
+    <!-- Encabezado Único Oficial -->
+    <header>
+      <div class="header-logo-wrap" title="Tránsito de Girón">
+        <img src="/images.png" alt="Logo Tránsito de Girón"
+          onerror="this.src='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAARkAAAEMCAMAAADH1TINAAAABGdBTUEAALGPC/xhBQAAAAFzUkdCAK7OHOkAAAAYUExURQAAAAB5yQB5yAB6yf///+Tx+UCc17rb8WahcAEAAAADdFJOUwByvCWoIA0AAALcSURBVHja7d1BcoMwEARASWD4/49zTsKChXEhe3vOOai6ZiUZk3Ipz6bW1tr00Wmt1nJpPhzkfy7xqdOXBsvOcBmii4uTwOXUllOnNOmDmTKlGqSXazPlSwXzwglep6SxxZykSQyzT5MaZo8mOUxMU6cJjeO6hwZLcK+hEtyGG5RgnpAENECCeXJgR6XBEZxPtt+oNDCCncYuE5UGRVAalYlKA4JM58FtmKLSYCDTezphCErjk0EkA4FM70YDIbrRQAjGyT0vknE0kSFzlQwCMmTIkCFDhgwZMmSEDBkyZMiQIUOGDBkyQoYMGTJkyJAhQ4ZMZpnHQIkWuaw3LKbMA2XbZX3cspjhZZa7FjO6zDqT2ZR5zGQ2ZdaZzKbMMpPZlpnJbMssZAKZmQyZPpmFTCCzkglkZjJkyJAhQ4YMGTJkyJAhQ4bMV8msA6VD5v2LGfhdiI56JXtLhAwZMmTIkCFDhgwZMmTGkFnO5c8LHdfktMzyhpSRHqWclhnpyRUZMmTIkCFDhgwZMmTIkCFDhgwZMmTIkCFDhgwZMmTIkClkd772tWtn7ON/6/ZeLXJK6S+Zi3RMiQIUOGDBkyZMiQIUOGTAaZt/zz+lfIvD9kyJAhQ4YMGTJkyJAhQ4YMmTQyDzJBVjJjjhOZT5RZyQxZmqFlFjIjztPYMrf+UufYMjfSjC5z30ANL3ObzZ7M8z8SvveXL8vc9cvjk2yHDBkyZMiQIUOGDBkyQoYMGTJkyJAhQ4YMGSFDhgwZMmTIkCGTQqYxIEPmIpnKIJCxBZMhc00qGTLdw+RwCmWUhkznNlPcgqPKKA2Z3mEyTmFllOZfGpmDyqAh0w2Dhkw3DJqtg8mdZrcySvP3+ovmsDKeYIUwShPCoNncZNBsHdhojmGS0+zBpKbZh0lMcwSTlqaW46T8CFWei0lC8/wkZbRppS/VDpPbppxL5ZLyCK/l1TQse3P1RTztOZUfnDO7f1bWMo0AAAAASUVORK5CYII='">
+      </div>
+      <div class="header-title">
+        <div class="name-row">
+          <span class="name" id="agentNameLabel">ChatTG</span>
+          <span class="status-badge">
+            <span class="status-dot" id="statusDot"></span>
+            <span id="statusText">Conectando...</span>
+          </span>
+        </div>
+        <span class="sub" id="statusSub">Secretaría de Tránsito y Transporte de Girón · Asistente Oficial</span>
+      </div>
+      <div class="spacer"></div>
+      <button class="icon-btn" id="settingsToggle" title="Configuración" aria-label="Configuración"
+        aria-expanded="false">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+          stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path
+            d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 1 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z">
+          </path>
+        </svg>
+      </button>
+    </header>
+
+    <!-- Configuración -->
+    <div class="settings" id="settingsPanel">
+      <div class="settings-row">
+        <div class="field">
+          <label for="apiBaseInput">Servidor API</label>
+          <input id="apiBaseInput" type="text" placeholder="http://localhost:8000" autocomplete="off"
+            spellcheck="false">
+        </div>
+        <button class="btn" id="saveSettings">Guardar</button>
+      </div>
+      <div class="settings-row">
+        <div class="field">
+          <label>ID de Sesión</label>
+          <input id="sessionIdView" type="text" readonly>
+        </div>
+        <button class="btn btn-outline-danger" id="newSession">Nueva Conversación</button>
+      </div>
+    </div>
+
+    <!-- Mensajes -->
+    <div class="log" id="log" aria-live="polite">
+      <section class="welcome" id="welcome">
+        <div class="welcome-logo-card">
+          <img src="/images.png" alt="Logo Tránsito de Girón"
+            onerror="this.src='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAARkAAAEMCAMAAADH1TINAAAABGdBTUEAALGPC/xhBQAAAAFzUkdCAK7OHOkAAAAYUExURQAAAAB5yQB5yAB6yf///+Tx+UCc17rb8WahcAEAAAADdFJOUwByvCWoIA0AAALcSURBVHja7d1BcoMwEARASWD4/49zTsKChXEhe3vOOai6ZiUZk3Ipz6bW1tr00Wmt1nJpPhzkfy7xqdOXBsvOcBmii4uTwOXUllOnNOmDmTKlGqSXazPlSwXzwglep6SxxZykSQyzT5MaZo8mOUxMU6cJjeO6hwZLcK+hEtyGG5RgnpAENECCeXJgR6XBEZxPtt+oNDCCncYuE5UGRVAalYlKA4JM58FtmKLSYCDTezphCErjk0EkA4FM70YDIbrRQAjGyT0vknE0kSFzlQwCMmTIkCFDhgwZMmSEDBkyZMiQIUOGDBkyQoYMGTJkyJAhQ4ZMZpnHQIkWuaw3LKbMA2XbZX3cspjhZZa7FjO6zDqT2ZR5zGQ2ZdaZzKbMMpPZlpnJbMssZAKZmQyZPpmFTCCzkglkZjJkyJAhQ4YMGTJkyJAhQ4bMV8msA6VD5v2LGfhdiI56JXtLhAwZMmTIkCFDhgwZMmTGkFnO5c8LHdfktMzyhpSRHqWclhnpyRUZMmTIkCFDhgwZMmTIkCFDhgwZMmTIkCFDhgwZMmTIkClkd772tWtn7ON/6/ZeLXJK6S+Zi3RMiQIUOGDBkyZMiQIUOGTAaZt/zz+lfIvD9kyJAhQ4YMGTJkyJAhQ4YMmTQyDzJBVjJjjhOZT5RZyQxZmqFlFjIjztPYMrf+UufYMjfSjC5z30ANL3ObzZ7M8z8SvveXL8vc9cvjk2yHDBkyZMiQIUOGDBkyQoYMGTJkyJAhQ4YMGSFDhgwZMmTIkCGTQqYxIEPmIpnKIJCxBZMhc00qGTLdw+RwCmWUhkznNlPcgqPKKA2Z3mEyTmFllOZfGpmDyqAh0w2Dhkw3DJqtg8mdZrcySvP3+ovmsDKeYIUwShPCoNncZNBsHdhojmGS0+zBpKbZh0lMcwSTlqaW46T8CFWei0lC8/wkZbRppS/VDpPbppxL5ZLyCK/l1TQse3P1RTztOZUfnDO7f1bWMo0AAAAASUVORK5CYII='">
+        </div>
+        <span class="welcome-badge">Tránsito de Girón</span>
+        <h1>ChatTG</h1>
+        <p>Asistente virtual de transito de giron.</p>
+      </section>
+    </div>
+
+    <!-- Chips de Trámites -->
+    <div class="prompts" id="prompts">
+      <button class="chip"
+        data-prompt="¿Cuáles son los requisitos para el traspaso de un vehículo según la Resolución 12379 de 2012?">Requisitos
+        de traspaso</button>
+      <button class="chip"
+        data-prompt="¿Cuánto cuesta el traspaso de un automóvil particular en Tránsito de Girón?">Tarifa traspaso
+        carro</button>
+      <button class="chip" data-prompt="¿Cuál es la tarifa de traspaso para motocicleta en Girón?">Tarifa traspaso
+        moto</button>
+      <button class="chip"
+        data-prompt="¿Cuáles son los requisitos y costo para expedir o renovar la licencia de conducción?">Licencia de
+        conducción</button>
+      <button class="chip" data-prompt="¿Cuánto vale el duplicado de la tarjeta de propiedad?">Duplicado de
+        tarjeta</button>
+      <button class="chip" data-prompt="¿Cómo verifico si estoy a paz y salvo en el SIMIT y activo en el RUNT?">SIMIT y
+        RUNT</button>
+      <button class="chip"
+        data-prompt="¿Cuál es el horario y sede de atención de la Secretaría de Tránsito de Girón?">Horarios y
+        sede</button>
+    </div>
+
+    <!-- Compositor -->
+    <div class="composer">
+      <textarea id="input" rows="1" placeholder="Escribe tu consulta sobre trámites o tarifas en Girón..."
+        autocomplete="off"></textarea>
+      <button class="send-btn" id="sendBtn" aria-label="Enviar mensaje" title="Enviar">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+          <path
+            d="M3.4 20.4L20.85 12.92C21.66 12.57 21.66 11.43 20.85 11.08L3.4 3.6C2.74 3.31 2.01 3.8 2.01 4.51L2 9.12C2 9.62 2.37 10.05 2.87 10.11L17 12L2.87 13.88C2.37 13.95 2 14.38 2 14.88L2.01 19.49C2.01 20.2 2.74 20.69 3.4 20.4Z"
+            fill="currentColor" />
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const $ = (id) => document.getElementById(id);
+
+      const log = $('log');
+      const input = $('input');
+      const sendBtn = $('sendBtn');
+      const statusDot = $('statusDot');
+      const statusText = $('statusText');
+      const statusSub = $('statusSub');
+      const agentNameLabel = $('agentNameLabel');
+      const settingsToggle = $('settingsToggle');
+      const settingsPanel = $('settingsPanel');
+      const apiBaseInput = $('apiBaseInput');
+      const saveSettings = $('saveSettings');
+      const sessionIdView = $('sessionIdView');
+      const newSessionBtn = $('newSession');
+      const promptsBar = $('prompts');
+      const welcome = $('welcome');
+
+      const store = {
+        get(k, d) { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } },
+        set(k, v) { try { localStorage.setItem(k, v); } catch (e) { } }
+      };
+
+      function defaultApiBase() {
+        if (location.protocol.startsWith('http') && location.hostname !== '') {
+          return location.origin.includes('localhost') || location.origin.includes('127.0.0.1')
+            ? location.origin.replace(/:\d+$/, ':8000')
+            : location.origin;
+        }
+        return 'http://localhost:8000';
+      }
+
+      function newSessionId() {
+        return 'giron_' + Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4);
+      }
+
+      let apiBase = store.get('agentApiBase', defaultApiBase());
+      let sessionId = store.get('agentSessionId', newSessionId());
+      store.set('agentSessionId', sessionId);
+
+      apiBaseInput.value = apiBase;
+      sessionIdView.value = sessionId;
+
+      function addMessage(role, text, meta) {
+        const wrap = document.createElement('div');
+        wrap.className = 'msg ' + role;
+
+        const roleLabel = document.createElement('div');
+        roleLabel.className = 'role';
+        roleLabel.textContent = role === 'user' ? 'Ciudadano' : role === 'agent' ? 'Tránsito de Girón (ChatTG)' : 'Sistema';
+        if (role !== 'system') wrap.appendChild(roleLabel);
+
+        const bubble = document.createElement('div');
+        bubble.className = 'bubble';
+        bubble.textContent = role === 'agent' ? cleanAgentResponse(text) : text;
+        wrap.appendChild(bubble);
+
+        if (meta) {
+          const metaEl = document.createElement('div');
+          metaEl.className = 'message-meta';
+          if (typeof meta === 'string') {
+            metaEl.textContent = meta;
+          } else {
+            if (meta.mode || meta.time) {
+              const info = document.createElement('span');
+              info.className = 'meta-mode';
+              info.textContent = [meta.mode, meta.time].filter(Boolean).join(' · ');
+              metaEl.appendChild(info);
+            }
+            if (meta.sources && meta.sources.length) {
+              const sourceList = document.createElement('div');
+              sourceList.className = 'source-list';
+              const caption = document.createElement('span');
+              caption.className = 'source-caption';
+              caption.textContent = 'Fuentes:';
+              sourceList.appendChild(caption);
+              meta.sources.forEach((sourceName) => {
+                const source = document.createElement('span');
+                source.className = 'source-item';
+                source.textContent = sourceName;
+                sourceList.appendChild(source);
+              });
+              metaEl.appendChild(sourceList);
+            }
+          }
+          wrap.appendChild(metaEl);
+        }
+
+        log.appendChild(wrap);
+        log.scrollTop = log.scrollHeight;
+        return wrap;
+      }
+
+      function cleanAgentResponse(text) {
+        return String(text || '')
+          .replace(/^\s*>\s?/gm, '')
+          .replace(/\*\*(.+?)\*\*/g, '$1')
+          .replace(/__(.+?)__/g, '$1')
+          .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1$2')
+          .trim();
+      }
+
+      function showTyping() {
+        const wrap = document.createElement('div');
+        wrap.className = 'msg agent';
+        wrap.id = 'typingIndicator';
+        const t = document.createElement('div');
+        t.className = 'typing';
+        t.innerHTML = '<span></span><span></span><span></span>';
+        wrap.appendChild(t);
+        log.appendChild(wrap);
+        log.scrollTop = log.scrollHeight;
+      }
+
+      function hideTyping() {
+        const el = $('typingIndicator');
+        if (el) el.remove();
+      }
+
+      async function checkHealth() {
+        try {
+          const res = await fetch(apiBase + '/health/detail', { signal: AbortSignal.timeout(5000) });
+          if (!res.ok) throw new Error('bad status');
+          const data = await res.json();
+          statusDot.className = 'status-dot online';
+          statusText.textContent = 'En Línea';
+          agentNameLabel.textContent = data.agente || 'ChatTG';
+          statusSub.textContent = 'Tránsito de Girón · ' + (data.modelo || 'IA Oficial');
+          return true;
+        } catch (e) {
+          statusDot.className = 'status-dot offline';
+          statusText.textContent = 'Sin Conexión';
+          statusSub.textContent = 'Servidor desconectado — verifica http://localhost:8000';
+          return false;
+        }
+      }
+
+      async function sendMessage(text) {
+        welcome.hidden = true;
+        addMessage('user', text);
+        input.value = '';
+        autoResize();
+        sendBtn.disabled = true;
+        showTyping();
+
+        try {
+          const res = await fetch(apiBase + '/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mensaje: text, session_id: sessionId }),
+          });
+
+          hideTyping();
+
+          if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            addMessage('system', 'Error ' + res.status + ': ' + (err.detail || 'No se pudo procesar la solicitud.'));
+            return;
+          }
+
+          const data = await res.json();
+          const hora = new Date(data.timestamp || Date.now()).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
+          const etiquetas = {
+            atencion_cliente: 'Atención Ciudadana',
+            documentos: 'Normativa',
+            analisis: 'Liquidación',
+            reporte: 'Resumen'
+          };
+          const modo = etiquetas[data.categoria] || data.categoria || 'Atención Ciudadana';
+          addMessage('agent', data.respuesta, {
+            time: hora,
+            mode: modo,
+            sources: data.fuentes || [],
+          });
+        } catch (e) {
+          hideTyping();
+          addMessage('system', 'No se pudo conectar con ' + apiBase + '. ¿Está el servidor activo?');
+        } finally {
+          sendBtn.disabled = false;
+          input.focus();
+        }
+      }
+
+      function autoResize() {
+        input.style.height = 'auto';
+        input.style.height = Math.min(input.scrollHeight, 140) + 'px';
+      }
+
+      input.addEventListener('input', autoResize);
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          const text = input.value.trim();
+          if (text) sendMessage(text);
+        }
+      });
+
+      sendBtn.addEventListener('click', () => {
+        const text = input.value.trim();
+        if (text) sendMessage(text);
+      });
+
+      promptsBar.addEventListener('click', (e) => {
+        const btn = e.target.closest('.chip');
+        if (!btn) return;
+        sendMessage(btn.dataset.prompt);
+      });
+
+      settingsToggle.addEventListener('click', () => {
+        const isOpen = settingsPanel.classList.toggle('open');
+        settingsToggle.setAttribute('aria-expanded', isOpen);
+      });
+
+      saveSettings.addEventListener('click', () => {
+        const val = apiBaseInput.value.trim().replace(/\/$/, '');
+        if (val) {
+          apiBase = val;
+          store.set('agentApiBase', apiBase);
+          checkHealth();
+          addMessage('system', 'Servidor actualizado a ' + apiBase);
+          settingsPanel.classList.remove('open');
+        }
+      });
+
+      newSessionBtn.addEventListener('click', () => {
+        sessionId = newSessionId();
+        store.set('agentSessionId', sessionId);
+        sessionIdView.value = sessionId;
+        log.replaceChildren(welcome);
+        welcome.hidden = false;
+        input.focus();
+      });
+
+      // Inicio
+      checkHealth();
+      input.focus();
+    })();
+  </script>
+</body>
+
+</html>

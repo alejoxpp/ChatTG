@@ -1,0 +1,57 @@
+"""Sanitizador PII basado en expresiones regulares para contexto colombiano.
+
+Implementa el puerto de sanitización para enmascarar identificadores sensibles
+(cédulas, placas y teléfonos) antes de persistir en base de datos o enviar
+texto a modelos de lenguaje, apoyando el cumplimiento de la Ley 1581 de 2012.
+"""
+
+import re
+
+
+class RegexPIISanitizer:
+    """Enmascara datos personales mediante patrones regex conservadores.
+
+    Esta implementación prioriza minimizar exposición de PII en la Fase 1.
+    Puede sustituirse por detectores más avanzados sin modificar la capa de
+    aplicación gracias al contrato ``PIISanitizerPort`` (OCP/DIP).
+
+    Attributes:
+        _patterns (tuple[tuple[re.Pattern[str], str], ...]): Patrones y
+            reemplazos aplicados secuencialmente para placas, teléfonos y
+            cédulas colombianas.
+    """
+
+    _patterns: tuple[tuple[re.Pattern[str], str], ...] = (
+        # Teléfonos móviles colombianos con prefijo +57 (detectar antes que cédulas)
+        (re.compile(r"(?<!\d)(?:\+?57[\s.-]?)?3\d{2}[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)"), "[TELEFONO]"),
+        # Placas de vehículos colombia formato ABC12D (moto/nuevo)
+        (re.compile(r"(?<![A-Z0-9])[A-Z]{3}\d{2}[A-Z](?![A-Z0-9])", re.IGNORECASE), "[PLACA]"),
+        # Placas de vehículos colombia formato ABC123 (particular)
+        (re.compile(r"(?<![A-Z0-9])[A-Z]{3}\d{3}(?![A-Z0-9])", re.IGNORECASE), "[PLACA]"),
+        # Cédulas/documentos numéricos (6 a 10 dígitos) como patrón conservador
+        (re.compile(r"(?<!\d)\d{6,10}(?!\d)"), "[CEDULA]"),
+    )
+
+    def sanitize(self, text: str) -> str:
+        """Enmascara identificadores personales detectados en el texto.
+
+        Args:
+            text (str): Texto original del ciudadano, respuesta del modelo o
+                contenido a persistir.
+
+        Returns:
+            str: Texto con patrones PII reemplazados por marcadores seguros.
+
+        Raises:
+            TypeError: Si ``text`` no es una cadena de caracteres.
+
+        Example:
+            >>> RegexPIISanitizer().sanitize("Mi cédula es 12345678 y placa ABC123")
+            'Mi cédula es [CEDULA] y placa [PLACA]'
+        """
+        if not isinstance(text, str):
+            raise TypeError("text debe ser de tipo str.")
+        sanitized = text
+        for pattern, replacement in self._patterns:
+            sanitized = pattern.sub(replacement, sanitized)
+        return sanitized

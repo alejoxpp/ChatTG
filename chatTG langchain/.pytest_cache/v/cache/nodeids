@@ -1,0 +1,23 @@
+[
+  "tests/unit/test_document_ingestion.py::test_pdf_to_markdown_keeps_articles_and_discards_cover_text",
+  "tests/unit/test_document_ingestion.py::test_split_markdown_keeps_neutral_body_text_inside_article",
+  "tests/unit/test_document_ingestion.py::test_validate_embeddings_rejects_wrong_dimension",
+  "tests/unit/test_nvidia_factory.py::test_chat_factory_requires_nvidia_api_key",
+  "tests/unit/test_nvidia_factory.py::test_chat_factory_uses_configured_model_and_api_key",
+  "tests/unit/test_nvidia_factory.py::test_embedding_factory_adapts_async_1024_dimension_query",
+  "tests/unit/test_orchestrator_traspaso.py::test_busqueda_hibrida_coincidencia_lexica_baja_similitud_no_se_descarta",
+  "tests/unit/test_orchestrator_traspaso.py::test_clean_chat_output_elimina_markdown_ruidoso_y_html",
+  "tests/unit/test_orchestrator_traspaso.py::test_consulta_fuera_de_dominio_retorna_blocked",
+  "tests/unit/test_orchestrator_traspaso.py::test_fallback_cuando_ninguna_fuente_supera_umbral_de_similitud",
+  "tests/unit/test_orchestrator_traspaso.py::test_get_pii_sanitizer_inyeccion_y_override",
+  "tests/unit/test_orchestrator_traspaso.py::test_ingesta_preserva_tablas_descarta_preambulos_e_inyecta_cabecera",
+  "tests/unit/test_orchestrator_traspaso.py::test_intento_de_inyeccion_se_bloquea_antes_de_recuperar",
+  "tests/unit/test_orchestrator_traspaso.py::test_needs_clarification_cuando_tramite_es_ambiguo",
+  "tests/unit/test_orchestrator_traspaso.py::test_pii_enmascarado_en_clasificador_y_en_memoria",
+  "tests/unit/test_orchestrator_traspaso.py::test_presupuesto_tokens_recorta_ordenadamente",
+  "tests/unit/test_orchestrator_traspaso.py::test_prompt_injection_bloqueado_antes_de_recuperar",
+  "tests/unit/test_orchestrator_traspaso.py::test_recuperacion_sin_evidencia_devuelve_fallback",
+  "tests/unit/test_orchestrator_traspaso.py::test_refresh_session_summary_resiliente_ante_excepcion_fast_model",
+  "tests/unit/test_orchestrator_traspaso.py::test_traspaso_giron_responde_con_norma_nacional_y_tarifa_local",
+  "tests/unit/test_orchestrator_traspaso.py::test_traspaso_giron_responde_con_norma_y_tarifa_y_sanitiza_pii"
+]

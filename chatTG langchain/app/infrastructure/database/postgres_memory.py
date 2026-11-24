@@ -345,7 +345,7 @@ class PostgresSessionMemory:
             >>> isinstance(self._new_expiry(), datetime)
             True
         """
-        return datetime.now(UTC) + timedelta(days=self._ttl_days)
+        return datetime.now(UTC).replace(tzinfo=None) + timedelta(days=self._ttl_days)
 
     @staticmethod
     def _json(value: dict[str, str | None]) -> str:

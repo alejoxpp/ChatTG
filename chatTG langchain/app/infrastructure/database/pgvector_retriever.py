@@ -3,6 +3,9 @@
 Implementa el puerto ``HybridRetrieverPort`` combinando recuperación vectorial
 (densa) y léxica (tsvector español) con aislamiento obligatorio por tenant y
 vigencia, priorizando el trámite detectado cuando está disponible.
+
+Utiliza SQLAlchemy para conexión al motor de base de datos, que es más
+estable en el entorno actual que asyncpg directo.
 """
 
 import logging
@@ -20,7 +23,7 @@ LOGGER = logging.getLogger(__name__)
 HYBRID_SEARCH_SQL = text(
     """
     WITH scoped AS (
-        SELECT chunk_id, tenant_id, doc_fuente, tipo_chunk, contenido_markdown,
+        SELECT id AS chunk_id, tenant_id, doc_fuente, tipo_chunk, contenido_markdown,
                metadata, embedding,
                1 - (embedding <=> CAST(:embedding AS vector)) AS similarity
         FROM document_chunks
@@ -40,7 +43,7 @@ HYBRID_SEARCH_SQL = text(
         LIMIT 30
     ),
     lexical_ranked AS (
-        SELECT d.chunk_id,
+        SELECT d.id AS chunk_id,
                ts_rank_cd(d.tsv_contenido, plainto_tsquery('spanish', :query)) AS lexical_score,
                ROW_NUMBER() OVER (
                    ORDER BY ts_rank_cd(d.tsv_contenido, plainto_tsquery('spanish', :query)) DESC
@@ -86,6 +89,9 @@ class PgVectorHybridRetriever:
     Aplica de forma obligatoria el filtro multi-tenant ``('nacional', tenant)``,
     considera solo documentos con vigencia activa, prioriza coincidencias por
     ``metadata->>'tramite'`` y descarta resultados bajo el umbral coseno.
+
+    Utiliza SQLAlchemy Engine para conexiones, que es más estable en este
+    entorno que asyncpg directo.
 
     Attributes:
         _engine (AsyncEngine): Motor asíncrono de SQLAlchemy para consultas.

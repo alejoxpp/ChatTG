@@ -497,18 +497,25 @@ async def test_pii_enmascarado_en_clasificador_y_en_memoria() -> None:
 
 
 @pytest.mark.asyncio
-async def test_fallback_cuando_ninguna_fuente_supera_umbral_de_similitud() -> None:
+async def test_fallback_cuando_ninguna_fuente_supera_umbral_de_similitud(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: object
+) -> None:
     """El orquestador retorna ``fallback`` sin invocar el generador.
 
     Cuando todos los chunks recuperados tienen similitud coseno inferior al
-    umbral configurado (0.35), el orquestador no debe llamar al RAG_MODEL
-    para evitar generar respuestas sin grounding normativo.
+    umbral configurado (0.35) y no hay documentos locales coincidentes, el
+    orquestador no debe llamar al RAG_MODEL para evitar generar respuestas sin
+    grounding normativo.
 
     Verifica que:
     - El estado de respuesta es ``fallback``.
     - Las fuentes retornadas son una lista vacía.
     - El generador ``generate()`` NO fue invocado (``context`` es ``None``).
     """
+    monkeypatch.setattr(
+        "app.application.services.chat_orchestrator._DOCUMENTOS_PATH",
+        str(tmp_path),
+    )
     memory = FakeMemory()
     classifier = FakeClassifier(
         QueryClassification(
@@ -957,5 +964,43 @@ def test_clean_chat_output_elimina_markdown_ruidoso_y_html() -> None:
     assert "<https://" not in cleaned
     assert "Requisitos Oficiales" in cleaned
     assert "1. Formulario FUN debidamente diligenciado." in cleaned
+
+
+@pytest.mark.asyncio
+async def test_fallback_local_data_documentos_responde_como_hacer_traspaso() -> None:
+    """Si pgvector no devuelve chunks, el orquestador usa data/documentos/ y genera respuesta."""
+    memory = FakeMemory()
+    classifier = FakeClassifier(
+        QueryClassification(
+            in_domain=True,
+            prompt_injection=False,
+            needs_clarification=False,
+            tramite="traspaso",
+            rewritten_query="cómo se hace el traspaso de vehículo en Girón",
+        )
+    )
+    retriever = FakeRetriever([])  # Simula pgvector vacío o sin resultados
+    generator = FakeAnswerGenerator(
+        "Para hacer el traspaso en Girón debe presentar FUN, contrato autenticado, SOAT y RTM."
+    )
+    service = build_service(
+        classifier=classifier,
+        retriever=retriever,
+        generator=generator,
+        memory=memory,
+    )
+
+    response = await service.execute(
+        build_request("¿Cómo se hace el traspaso de un vehículo en Girón?")
+    )
+
+    assert response.status == "ok"
+    assert generator.context is not None
+    assert any(
+        "Formulario Único Nacional" in chunk.content
+        for chunk in generator.context.chunks
+    )
+    assert any("01_tramites_tarifas_giron.txt" == src for src in response.sources)
+
 
 

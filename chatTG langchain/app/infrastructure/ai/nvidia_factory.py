@@ -22,6 +22,8 @@ def create_nvidia_chat_model(model_name: str) -> BaseChatModel:
     return ChatNVIDIA(
         model=model_name,
         api_key=_get_api_key(),
+        temperature=0.0,
+        max_tokens=1500,
         usage_telemetry_enabled=False,
     )
 

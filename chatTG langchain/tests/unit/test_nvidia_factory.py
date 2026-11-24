@@ -23,6 +23,8 @@ def test_chat_factory_uses_configured_model_and_api_key(monkeypatch: pytest.Monk
     constructor.assert_called_once_with(
         model="nvidia/test-model",
         api_key="nvapi-test-key",
+        temperature=0.0,
+        max_tokens=1500,
         usage_telemetry_enabled=False,
     )
     assert result is chat_model

@@ -19,11 +19,12 @@ services:
   api:
     build:
       context: ..
-      dockerfile: Dockerfile
+      dockerfile: docker/Dockerfile
     env_file:
       - ../.env
     environment:
       DB_URL: postgresql+asyncpg://gn:gn@db:5432/proyecto_gn
+      PYTHONPATH: /app
     ports:
       - "8000:8000"
     depends_on:

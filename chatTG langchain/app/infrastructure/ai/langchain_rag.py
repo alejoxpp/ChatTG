@@ -6,6 +6,7 @@ orquestación de aplicación, aplicando un guardrail estricto de presupuesto
 de tokens antes de la invocación.
 """
 
+import logging
 import re
 
 from langchain_core.prompts import ChatPromptTemplate
@@ -14,6 +15,8 @@ from app.core.config import Settings
 from app.domain.schemas.chat import AnswerContext
 from app.infrastructure.ai.langchain_factory import create_chat_model
 from app.infrastructure.ai.token_guard import apply_rag_token_budget
+
+LOGGER = logging.getLogger(__name__)
 
 _TENANT_DISPLAY_NAMES = {
     "giron": "Tránsito de Girón",
@@ -195,4 +198,20 @@ class LangChainAnswerGenerator:
         content = result.content
         if not isinstance(content, str):
             raise TypeError("El modelo RAG debe producir contenido textual.")
-        return clean_chat_output(content)
+        cleaned = clean_chat_output(content)
+        if not cleaned:
+            LOGGER.warning(
+                "RAG_MODEL devolvió contenido vacío. response_metadata=%s additional_kwargs_keys=%s",
+                getattr(result, "response_metadata", None),
+                list(getattr(result, "additional_kwargs", {}).keys()),
+            )
+            # Respaldo determinista con la evidencia recuperada para nunca entregar
+            # una burbuja vacía al ciudadano si el modelo agota tokens en razonamiento.
+            extracts = "\n\n".join(
+                f"Fuente ({c.source}):\n{c.content[:900]}"
+                for c in context.chunks[:2]
+            )
+            return clean_chat_output(
+                f"Información encontrada en la documentación oficial:\n\n{extracts}"
+            )
+        return cleaned

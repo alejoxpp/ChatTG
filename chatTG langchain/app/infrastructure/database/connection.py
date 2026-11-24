@@ -29,4 +29,10 @@ def create_database_engine(settings: Settings) -> AsyncEngine:
         pool_pre_ping=True,
         pool_size=5,
         max_overflow=10,
+        pool_timeout=30,
+        future=True,
+        connect_args={
+            "command_timeout": 60,
+            "timeout": 30,
+        },
     )

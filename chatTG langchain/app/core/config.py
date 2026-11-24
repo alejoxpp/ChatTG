@@ -67,7 +67,7 @@ class Settings(BaseSettings):
     )
 
     # ── Identidad del servicio ─────────────────────────────────────────────────
-    app_name: str = "Proyecto GN — Tránsito de Girón"
+    app_name: str = "ChatTG — Tránsito de Girón"
     environment: str = "development"
     api_prefix: str = "/api/v1"
 
@@ -86,13 +86,13 @@ class Settings(BaseSettings):
 
     # ── Umbrales de recuperación RAG ───────────────────────────────────────────
     min_similarity: float = Field(
-        default=0.35,
+        default=0.20,
         ge=0.0,
         le=1.0,
         description="Umbral mínimo de similitud coseno para evidencia normativa válida.",
     )
     min_lexical_score: float = Field(
-        default=0.01,
+        default=0.005,
         ge=0.0,
         description="Umbral mínimo de relevancia léxica (ts_rank_cd) para candidatos dispersos.",
     )

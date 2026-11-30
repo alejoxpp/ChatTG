@@ -1,1 +1,4 @@
-{}
+{
+  "tests/unit/test_nvidia_factory.py": true,
+  "tests/unit/test_new_documents_ingestion.py::test_tarifas_giron_checksum_y_valores_ancla_traspaso": true
+}

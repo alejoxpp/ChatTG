@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.config import get_settings
 from app.domain.ports.retriever_port import EMBEDDING_DIMENSION
-from app.infrastructure.ai.nvidia_factory import create_nvidia_embedding_provider
+from app.infrastructure.ai.langchain_factory import create_embedding_provider
 from app.infrastructure.database.connection import create_database_engine
 
 ChunkType = Literal["texto_legal", "tabla_tarifa", "preambulo"]
@@ -564,7 +564,7 @@ async def ingest(
     engine = create_database_engine(settings)
     try:
         await validate_ingestion_target(engine, tenant_id, doc_fuente, replace_existing)
-        embedding_provider = create_nvidia_embedding_provider()
+        embedding_provider = create_embedding_provider(settings.embedding_factory)
         vectors = await embedding_provider.embed_documents([content for _, content in chunks])
         validate_embeddings(vectors, len(chunks))
 
@@ -583,6 +583,150 @@ async def ingest(
             for (chunk_type, content), vector in zip(chunks, vectors, strict=True)
         ]
         return await persist_chunks(engine, rows, tenant_id, doc_fuente, replace_existing)
+    finally:
+        await engine.dispose()
+
+
+async def deactivate_legacy_documents(engine: AsyncEngine) -> int:
+    """Desactiva documentos antiguos reemplazados por la normativa 2023 y tarifario vigente."""
+    async with engine.begin() as connection:
+        result = await connection.execute(
+            text(
+                """
+                UPDATE document_chunks
+                SET vigencia_activa = false
+                WHERE vigencia_activa = true
+                  AND (
+                      doc_fuente ILIKE '%12379%'
+                      OR doc_fuente ILIKE '%01_tramites%'
+                      OR doc_fuente = 'Tramites y Tarifas Giron'
+                  )
+                """
+            )
+        )
+        return int(result.rowcount or 0)
+
+
+def parse_processed_tarifas_md(
+    md_path: Path, vigencia: int, embedding_model: str
+) -> list[tuple[ChunkType, str, dict[str, str | int | None]]]:
+    """Lee ``tarifas_giron_limpio.md`` generando chunks ``tabla_tarifa`` por ``tramite_key``.
+
+    Agrupa todas las clases vehiculares (AUTO, MOTO, MAQ, SEMI) de cada trámite en un
+    chunk compacto con su ``metadata->>'tramite'`` exacto para que el ``ORDER BY`` híbrido
+    lo priorice junto con el artículo legal correspondiente y el LLM reciba las 4 clases
+    sin dilución.
+    """
+    content = md_path.read_text(encoding="utf-8")
+    by_tramite: dict[str, list[str]] = {}
+
+    for line in content.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("|") or stripped.startswith(("| Trámite", "| :---")):
+            continue
+        cols = [c.strip() for c in stripped.strip("|").split("|")]
+        if len(cols) != 4:
+            continue
+        tramite_name, tramite_key, clase_label, valor_total = cols
+        by_tramite.setdefault(tramite_key, []).append(
+            f"| {tramite_name} | {clase_label} | {valor_total} |"
+        )
+
+    items: list[tuple[ChunkType, str, dict[str, str | int | None]]] = []
+    for tramite_key, rows in by_tramite.items():
+        header = (
+            f"[Norma: Tarifario Oficial Tránsito de Girón | Alcance: giron | "
+            f"Vigencia: {vigencia} | Trámite: {tramite_key} | "
+            f"Tipo: tabla_tarifa | Embeddings: {embedding_model}]\n"
+            "Nota: Este tarifario cubre vehículos (AUTO, MOTO, MAQ, SEMI) y no incluye "
+            "tarifas de licencias de conducción."
+        )
+        table = "\n".join(
+            [
+                "| Trámite | Clase Vehicular | Valor Total |",
+                "| :--- | :--- | :--- |",
+                *rows,
+            ]
+        )
+        meta: dict[str, str | int | None] = {
+            "doc_fuente": "Tarifario Oficial de Tránsito de Girón",
+            "tenant_id": "giron",
+            "vigencia": vigencia,
+            "tramite": tramite_key,
+            "embedding_model": embedding_model,
+        }
+        items.append(("tabla_tarifa", f"{header}\n\n{table}", meta))
+    return items
+
+
+def parse_processed_resolucion_md(
+    md_path: Path, vigencia: int, embedding_model: str
+) -> list[tuple[ChunkType, str, dict[str, str | int | None]]]:
+    """Lee ``data/processed/res_20233040017145_limpio.md`` conservando su llave ``tramite``."""
+    content = md_path.read_text(encoding="utf-8")
+    sections = re.split(r"(?m)^(?=## Artículo )", content)
+    items: list[tuple[ChunkType, str, dict[str, str | int | None]]] = []
+    for sec in sections:
+        sec_str = sec.strip()
+        header_match = re.match(
+            r"^## Artículo\s+([^\s(]+)\s+\(([^)]+)\)\s*\n+(.*)$",
+            sec_str,
+            re.DOTALL,
+        )
+        if not header_match:
+            continue
+        articulo = header_match.group(1).strip()
+        tramite_key = header_match.group(2).strip()
+        body = header_match.group(3).strip()
+        meta: dict[str, str | int | None] = {
+            "doc_fuente": "Resolución 20233040017145 de 2023",
+            "tenant_id": "nacional",
+            "vigencia": vigencia,
+            "articulo": articulo,
+            "tramite": tramite_key,
+            "embedding_model": embedding_model,
+        }
+        items.append(("texto_legal", body, meta))
+    return items
+
+
+async def ingest_structured_items(
+    items: list[tuple[ChunkType, str, dict[str, str | int | None]]],
+    tenant_id: str,
+    doc_fuente: str,
+    vigencia: int,
+    active: bool,
+    deactivate_legacy: bool,
+) -> int:
+    """Ingesta de forma idempotente chunks ya estructurados con metadata individual."""
+    settings = get_settings()
+    engine = create_database_engine(settings)
+    try:
+        if deactivate_legacy:
+            deactivated = await deactivate_legacy_documents(engine)
+            print(f"Documentos anteriores desactivados: {deactivated} chunks")
+
+        await validate_ingestion_target(engine, tenant_id, doc_fuente, replace_existing=True)
+        embedding_provider = create_embedding_provider(settings.embedding_factory)
+        vectors = await embedding_provider.embed_documents([body for _, body, _ in items])
+        validate_embeddings(vectors, len(items))
+
+        rows: list[dict[str, object]] = [
+            {
+                "tenant_id": tenant_id,
+                "vigencia": vigencia,
+                "vigencia_activa": active,
+                "doc_fuente": doc_fuente,
+                "tipo_chunk": chunk_type,
+                "contenido_markdown": body,
+                "embedding": json.dumps(vector, separators=(",", ":")),
+                "metadata": json.dumps(meta, ensure_ascii=False),
+            }
+            for (chunk_type, body, meta), vector in zip(items, vectors, strict=True)
+        ]
+        return await persist_chunks(
+            engine, rows, tenant_id, doc_fuente, replace_existing=True
+        )
     finally:
         await engine.dispose()
 
@@ -608,13 +752,61 @@ def main() -> None:
         help="Reemplazar los fragmentos existentes del mismo tenant y doc_fuente.",
     )
     parser.add_argument(
+        "--deactivate-legacy",
+        action="store_true",
+        help="Desactiva chunks previos de Res. 12379/2012 y manual antiguo.",
+    )
+    parser.add_argument(
+        "--processed-mode",
+        choices=["auto", "tarifas_giron", "resolucion_mt"],
+        default="auto",
+        help="Modo especializado para archivos ya procesados en data/processed/.",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="Mostrar fragmentos sin llamar NVIDIA ni escribir en la base de datos.",
+        help="Mostrar fragmentos sin llamar al proveedor de embeddings ni escribir en BD.",
     )
     arguments = parser.parse_args()
 
     source_path = arguments.source
+    emb_model = get_settings().embedding_model
+
+    if arguments.processed_mode == "tarifas_giron":
+        items = parse_processed_tarifas_md(source_path, arguments.vigencia, emb_model)
+        print(f"Tarifario Girón: {len(items)} tablas vehiculares listas.")
+        if arguments.dry_run:
+            return
+        inserted = asyncio.run(
+            ingest_structured_items(
+                items,
+                tenant_id="giron",
+                doc_fuente="Tarifario Oficial de Tránsito de Girón",
+                vigencia=arguments.vigencia,
+                active=arguments.active,
+                deactivate_legacy=arguments.deactivate_legacy,
+            )
+        )
+        print(f"Ingesta completada: {inserted} fragmentos en 'giron'.")
+        return
+
+    if arguments.processed_mode == "resolucion_mt":
+        items = parse_processed_resolucion_md(source_path, arguments.vigencia, emb_model)
+        print(f"Resolución 20233040017145: {len(items)} chunks listos.")
+        if arguments.dry_run:
+            return
+        inserted = asyncio.run(
+            ingest_structured_items(
+                items,
+                tenant_id="nacional",
+                doc_fuente="Resolución 20233040017145 de 2023",
+                vigencia=arguments.vigencia,
+                active=arguments.active,
+                deactivate_legacy=arguments.deactivate_legacy,
+            )
+        )
+        print(f"Ingesta completada: {inserted} fragmentos en 'nacional'.")
+        return
     content = read_document(source_path)
 
     doc_fuente = arguments.doc_fuente or source_path.stem.replace("_", " ").title()

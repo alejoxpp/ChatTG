@@ -3,16 +3,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ChatTG — Consola de Pruebas (Tránsito de Girón)</title>
+  <title>ChatTG — Asistente de Tránsito de Girón</title>
   <style>
     :root {
-      --bg: #0f172a;
-      --panel: #1e293b;
-      --panel-2: #0b1220;
-      --border: #334155;
-      --text: #e2e8f0;
+      --bg: #0b1120;
+      --panel: #111827;
+      --panel-2: #1e293b;
+      --border: #273449;
+      --text: #f1f5f9;
       --muted: #94a3b8;
       --accent: #38bdf8;
+      --accent-dark: #0284c7;
       --ok: #22c55e;
       --warn: #f59e0b;
       --blocked: #ef4444;
@@ -21,7 +22,7 @@
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
       height: 100vh;
@@ -43,11 +44,18 @@
       font-size: 16px;
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 10px;
     }
-    .brand span {
-      font-size: 12px;
-      font-weight: 500;
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--ok);
+      box-shadow: 0 0 8px var(--ok);
+    }
+    .brand span.tag {
+      font-size: 11px;
+      font-weight: 600;
       color: var(--accent);
       background: rgba(56, 189, 248, 0.12);
       padding: 2px 8px;
@@ -68,14 +76,17 @@
       padding: 6px 10px;
       font-size: 13px;
       cursor: pointer;
+      transition: border-color 0.15s, opacity 0.15s;
     }
     button.primary {
       background: var(--accent);
       color: #082f49;
       font-weight: 600;
       border-color: transparent;
+      padding: 0 18px;
     }
-    button:hover { opacity: 0.92; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    button:hover:not(:disabled) { border-color: var(--accent); }
     .session-pill {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 11px;
@@ -86,7 +97,7 @@
       border: 1px solid var(--border);
     }
     .quick-tests {
-      background: var(--panel-2);
+      background: #0f172a;
       border-bottom: 1px solid var(--border);
       padding: 8px 20px;
       display: flex;
@@ -97,7 +108,7 @@
     .quick-tests small { color: var(--muted); margin-right: 4px; }
     .chip {
       font-size: 12px;
-      padding: 4px 10px;
+      padding: 5px 11px;
       border-radius: 999px;
       background: var(--panel);
       border: 1px solid var(--border);
@@ -110,33 +121,71 @@
       padding: 20px;
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 16px;
       max-width: 920px;
       width: 100%;
       margin: 0 auto;
     }
+    .msg-row {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      animation: fadeIn 0.2s ease-out;
+    }
+    .msg-row.user { align-items: flex-end; }
+    .msg-row.bot { align-items: flex-start; }
+    .sender-label {
+      font-size: 11px;
+      color: var(--muted);
+      padding: 0 4px;
+    }
     .msg {
-      max-width: 82%;
-      padding: 12px 14px;
-      border-radius: 12px;
-      line-height: 1.5;
-      white-space: pre-wrap;
+      max-width: 85%;
+      padding: 13px 16px;
+      border-radius: 14px;
+      line-height: 1.55;
       font-size: 14px;
+      word-wrap: break-word;
     }
     .msg.user {
-      align-self: flex-end;
-      background: #1d4ed8;
+      background: linear-gradient(135deg, #2563eb, #1d4ed8);
       color: #fff;
       border-bottom-right-radius: 4px;
+      white-space: pre-wrap;
     }
     .msg.bot {
-      align-self: flex-start;
       background: var(--panel);
       border: 1px solid var(--border);
       border-bottom-left-radius: 4px;
     }
+    .msg-body p { margin: 0 0 8px 0; }
+    .msg-body p:last-child { margin-bottom: 0; }
+    .msg-body ul, .msg-body ol {
+      margin: 6px 0 10px 0;
+      padding-left: 20px;
+    }
+    .msg-body li { margin-bottom: 4px; }
+    .msg-body strong { color: #fff; font-weight: 600; }
+    .msg-body a { color: var(--accent); text-decoration: underline; }
+    .typing {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .dots { display: inline-flex; gap: 4px; }
+    .dots span {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent);
+      animation: bounce 1.2s infinite ease-in-out;
+    }
+    .dots span:nth-child(2) { animation-delay: 0.2s; }
+    .dots span:nth-child(3) { animation-delay: 0.4s; }
     .meta {
-      margin-top: 8px;
+      margin-top: 10px;
       padding-top: 8px;
       border-top: 1px solid var(--border);
       display: flex;
@@ -149,7 +198,7 @@
     .badge {
       font-weight: 700;
       text-transform: uppercase;
-      padding: 2px 7px;
+      padding: 2px 8px;
       border-radius: 6px;
       font-size: 10px;
       letter-spacing: 0.04em;
@@ -159,6 +208,22 @@
     .badge.blocked { background: rgba(239, 68, 68, 0.16); color: var(--blocked); }
     .badge.fallback { background: rgba(168, 85, 247, 0.16); color: var(--fallback); }
     .badge.error { background: rgba(239, 68, 68, 0.25); color: #fca5a5; }
+    .source-tag {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      padding: 2px 7px;
+      border-radius: 6px;
+      color: #cbd5e1;
+    }
+    .copy-btn {
+      margin-left: auto;
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--muted);
+    }
+    .copy-btn:hover { color: var(--text); }
     footer {
       background: var(--panel);
       border-top: 1px solid var(--border);
@@ -177,18 +242,28 @@
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 10px 12px;
+      padding: 11px 13px;
       font-family: inherit;
       font-size: 14px;
       height: 46px;
     }
     textarea:focus { outline: 1px solid var(--accent); }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes bounce {
+      0%, 80%, 100% { transform: scale(0.6); opacity: 0.4; }
+      40% { transform: scale(1); opacity: 1; }
+    }
   </style>
 </head>
 <body>
   <header>
     <div class="brand">
-      ChatTG — Tránsito de Girón <span>MVP Fase 1</span>
+      <span class="brand-dot" title="Servicio activo"></span>
+      ChatTG — Tránsito de Girón
+      <span class="tag">MVP Fase 1</span>
     </div>
     <div class="controls">
       <label>Tenant:
@@ -221,7 +296,7 @@
 
   <footer>
     <form id="chatForm">
-      <textarea id="messageInput" placeholder="Escribe tu consulta de tránsito aquí (Enter para enviar, Shift+Enter para salto de línea)..."></textarea>
+      <textarea id="messageInput" placeholder="Escribe tu consulta de tránsito (Enter para enviar, Shift+Enter para salto de línea)..."></textarea>
       <button type="submit" class="primary" id="sendBtn">Enviar</button>
     </form>
   </footer>
@@ -236,6 +311,14 @@
     const sessionLabel = document.getElementById("sessionLabel");
     const newSessionBtn = document.getElementById("newSessionBtn");
 
+    const STATUS_LABELS = {
+      ok: "Verificado",
+      needs_clarification: "Aclaración",
+      blocked: "Bloqueado",
+      fallback: "Sin evidencia",
+      error: "Error"
+    };
+
     function generateUUID() {
       return crypto.randomUUID ? crypto.randomUUID() :
         "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
@@ -248,17 +331,91 @@
     localStorage.setItem("chattg_session_id", sessionId);
     sessionLabel.textContent = "sesión: " + sessionId.slice(0, 8) + "…";
 
+    function escapeHtml(str) {
+      return str
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function formatInline(escaped) {
+      return escaped
+        .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+        .replace(/(^|[^\*])\*([^\s*](?:[^*\n]*?[^\s*])?)\*(?!\*)/g, "$1<strong>$2</strong>")
+        .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
+    }
+
+    // Convierte texto plano/Markdown básico del asistente en HTML limpio y seguro.
+    function renderFormattedText(rawText) {
+      const lines = (rawText || "").split(/\r?\n/);
+      const html = [];
+      let listType = null;
+
+      function closeList() {
+        if (listType) {
+          html.push(`</${listType}>`);
+          listType = null;
+        }
+      }
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) {
+          closeList();
+          continue;
+        }
+        const numMatch = trimmed.match(/^\d+\.\s+(.*)$/);
+        const bulletMatch = trimmed.match(/^[-*•]\s+(.*)$/);
+
+        if (numMatch) {
+          if (listType !== "ol") {
+            closeList();
+            html.push("<ol>");
+            listType = "ol";
+          }
+          html.push(`<li>${formatInline(escapeHtml(numMatch[1]))}</li>`);
+        } else if (bulletMatch) {
+          if (listType !== "ul") {
+            closeList();
+            html.push("<ul>");
+            listType = "ul";
+          }
+          html.push(`<li>${formatInline(escapeHtml(bulletMatch[1]))}</li>`);
+        } else {
+          closeList();
+          html.push(`<p>${formatInline(escapeHtml(trimmed))}</p>`);
+        }
+      }
+      closeList();
+      return html.join("");
+    }
+
+    function showWelcome() {
+      chatEl.innerHTML = "";
+      appendBot(
+        "¡Hola! Soy el asistente virtual de **Tránsito de Girón**.\n\n" +
+        "Puedo orientarte sobre requisitos, pasos y tarifas de:\n" +
+        "- Traspaso de propiedad de vehículo\n" +
+        "- Expedición y renovación de licencia de conducción\n" +
+        "- Duplicados, prendas, cancelación de matrícula y certificados\n\n" +
+        "Escribe tu consulta o usa uno de los botones de prueba arriba.",
+        { status: "ok", sources: [] },
+        null
+      );
+    }
+
     newSessionBtn.addEventListener("click", () => {
       sessionId = generateUUID();
       localStorage.setItem("chattg_session_id", sessionId);
       sessionLabel.textContent = "sesión: " + sessionId.slice(0, 8) + "…";
-      chatEl.innerHTML = "";
-      appendBot("Nueva sesión iniciada. Puedes probar otra conversación.", { status: "ok", sources: [] }, 0);
+      showWelcome();
+      inputEl.focus();
     });
 
     document.querySelectorAll(".chip").forEach(btn => {
       btn.addEventListener("click", () => {
-        inputEl.value = btn.dataset.msg;
+        if (sendBtn.disabled) return;
         sendMessage(btn.dataset.msg);
       });
     });
@@ -273,43 +430,108 @@
     formEl.addEventListener("submit", (e) => {
       e.preventDefault();
       const text = inputEl.value.trim();
-      if (!text) return;
+      if (!text || sendBtn.disabled) return;
       sendMessage(text);
     });
 
     function appendUser(text) {
+      const row = document.createElement("div");
+      row.className = "msg-row user";
+
+      const label = document.createElement("span");
+      label.className = "sender-label";
+      label.textContent = "Ciudadano";
+
       const div = document.createElement("div");
       div.className = "msg user";
       div.textContent = text;
-      chatEl.appendChild(div);
+
+      row.appendChild(label);
+      row.appendChild(div);
+      chatEl.appendChild(row);
       chatEl.scrollTop = chatEl.scrollHeight;
     }
 
-    function appendBot(text, data, ms) {
+    function appendTyping() {
+      const row = document.createElement("div");
+      row.className = "msg-row bot";
+      row.id = "typingIndicator";
+
+      const label = document.createElement("span");
+      label.className = "sender-label";
+      label.textContent = "ChatTG";
+
       const div = document.createElement("div");
       div.className = "msg bot";
-      div.textContent = text;
+      div.innerHTML =
+        '<div class="typing"><span class="dots"><span></span><span></span><span></span></span>Consultando normativa oficial…</div>';
 
-      const meta = document.createElement("div");
-      meta.className = "meta";
+      row.appendChild(label);
+      row.appendChild(div);
+      chatEl.appendChild(row);
+      chatEl.scrollTop = chatEl.scrollHeight;
+      return row;
+    }
 
-      const badge = document.createElement("span");
-      badge.className = "badge " + (data.status || "error");
-      badge.textContent = data.status || "error";
-      meta.appendChild(badge);
+    function appendBot(text, data, ms) {
+      const row = document.createElement("div");
+      row.className = "msg-row bot";
 
-      const timeSpan = document.createElement("span");
-      timeSpan.textContent = ms + " ms";
-      meta.appendChild(timeSpan);
+      const label = document.createElement("span");
+      label.className = "sender-label";
+      label.textContent = "ChatTG";
 
-      if (Array.isArray(data.sources) && data.sources.length > 0) {
-        const srcSpan = document.createElement("span");
-        srcSpan.textContent = "Fuentes: " + data.sources.join(", ");
-        meta.appendChild(srcSpan);
+      const div = document.createElement("div");
+      div.className = "msg bot";
+
+      const body = document.createElement("div");
+      body.className = "msg-body";
+      body.innerHTML = renderFormattedText(text || "(Sin texto)");
+      div.appendChild(body);
+
+      if (ms !== null || (data.sources && data.sources.length > 0)) {
+        const meta = document.createElement("div");
+        meta.className = "meta";
+
+        const statusKey = data.status || "error";
+        const badge = document.createElement("span");
+        badge.className = "badge " + statusKey;
+        badge.textContent = STATUS_LABELS[statusKey] || statusKey;
+        meta.appendChild(badge);
+
+        if (ms !== null) {
+          const timeSpan = document.createElement("span");
+          timeSpan.textContent = (ms / 1000).toFixed(2) + " s";
+          meta.appendChild(timeSpan);
+        }
+
+        if (Array.isArray(data.sources) && data.sources.length > 0) {
+          const uniqueSources = [...new Set(data.sources)];
+          uniqueSources.forEach(src => {
+            const srcTag = document.createElement("span");
+            srcTag.className = "source-tag";
+            srcTag.textContent = src;
+            meta.appendChild(srcTag);
+          });
+        }
+
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "copy-btn";
+        copyBtn.textContent = "Copiar";
+        copyBtn.addEventListener("click", async () => {
+          await navigator.clipboard.writeText(text || "");
+          copyBtn.textContent = "¡Copiado!";
+          setTimeout(() => { copyBtn.textContent = "Copiar"; }, 1500);
+        });
+        meta.appendChild(copyBtn);
+
+        div.appendChild(meta);
       }
 
-      div.appendChild(meta);
-      chatEl.appendChild(div);
+      row.appendChild(label);
+      row.appendChild(div);
+      chatEl.appendChild(row);
       chatEl.scrollTop = chatEl.scrollHeight;
     }
 
@@ -319,7 +541,9 @@
       sendBtn.disabled = true;
       sendBtn.textContent = "Enviando…";
 
+      const typingRow = appendTyping();
       const t0 = performance.now();
+
       try {
         const res = await fetch("/api/v1/chat/messages", {
           method: "POST",
@@ -332,13 +556,22 @@
           })
         });
         const ms = Math.round(performance.now() - t0);
-        const data = await res.json();
+        const rawBody = await res.text();
+        let data = {};
+        try {
+          data = rawBody ? JSON.parse(rawBody) : {};
+        } catch {
+          data = { detail: rawBody };
+        }
+        typingRow.remove();
+
         if (!res.ok) {
-          appendBot("Error HTTP " + res.status + ": " + JSON.stringify(data), { status: "error", sources: [] }, ms);
+          appendBot("Error HTTP " + res.status + ": " + (data.detail || rawBody || "Error del servidor"), { status: "error", sources: [] }, ms);
         } else {
           appendBot(data.answer, data, ms);
         }
       } catch (err) {
+        typingRow.remove();
         const ms = Math.round(performance.now() - t0);
         appendBot("Error de conexión: " + err.message, { status: "error", sources: [] }, ms);
       } finally {
@@ -347,6 +580,8 @@
         inputEl.focus();
       }
     }
+
+    showWelcome();
   </script>
 </body>
 </html>

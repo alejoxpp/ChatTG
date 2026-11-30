@@ -51,7 +51,14 @@ class HybridRetrieverPort(Protocol):
     """
 
     async def retrieve(
-        self, tenant_id: str, query: str, tramite: str | None, limit: int
+        self,
+        tenant_id: str,
+        query: str,
+        tramite: str | None,
+        limit: int,
+        include_tariffs: bool = True,
+        prioritize_tariffs: bool = False,
+        vehicle_class: str | None = None,
     ) -> list[Chunk]:
         """Recupera fragmentos fusionados por RRF para una sede de tránsito.
 

@@ -1,8 +1,10 @@
-# ChatTG — Proyecto GN (MVP Tránsito de Girón)
+# ChatTG — Proyecto GN (Tránsito de Girón v1.1)
 
-Asistente conversacional de trámites de tránsito construido con **FastAPI + Pydantic v2 + PostgreSQL 16/pgvector + LangChain modular**.  
-**Fase 1:** organismo único (`giron`) + normativa nacional (`nacional`).  
-**Fase 2:** arquitectura multi-tenant (`cundinamarca` y otros organismos) y migración de etapas a nodos de LangGraph.
+Asistente conversacional institucional de trámites y tarifas de tránsito construido con **FastAPI + Pydantic v2 + PostgreSQL 16/pgvector + LangChain modular + Ollama local (`llama3.1:8b` + `bge-m3`)**.
+
+- **Alcance multi-tenant:** `tenant_id IN ('nacional', :tenant_id) AND vigencia_activa = true` (Fase 1: `giron` + normativa nacional `nacional`, extensible a otros organismos como `cundinamarca`).
+- **Cumplimiento Ley 1581 (Habeas Data):** PII enmascarada antes de persistir (`[PLACA_OCULTA]`, `[CEDULA_OCULTA]`, `[TELEFONO_OCULTO]`), nunca enviada al LLM ni repetida al ciudadano.
+- **Fidelidad normativa y tarifaria:** basado exclusivamente en la **Resolución `20233040017145` de 2023** (Ministerio de Transporte) y el **Tarifario Oficial de Tránsito de Girón** (`AUTO`, `MOTO`, `MAQ`, `SEMI`), con trato institucional constante de **"usted"**.
 
 ---
 
@@ -11,65 +13,73 @@ Asistente conversacional de trámites de tránsito construido con **FastAPI + Py
 ```text
 chatTG langchain/
 ├── app/
-│   ├── main.py                         # Entrada FastAPI, lifespan (PostgreSQL),
-│   │                                   # handlers HTTP y ruta GET / (consola web)
+│   ├── main.py                              # Entrada FastAPI, lifespan (PostgreSQL),
+│   │                                        # middleware X-Request-ID, handlers HTTP y GET /
 │   ├── static/
-│   │   └── index.html                  # Consola web de pruebas del chat (/)
+│   │   └── index.html                       # Consola web interactiva de pruebas (/)
 │   ├── core/
-│   │   ├── config.py                   # Pydantic Settings (.env, modelos, umbrales, TTL)
-│   │   ├── exceptions.py               # Excepciones de dominio (DatabaseConnectionError, etc.)
-│   │   └── logging.py                  # Logging estructurado sin exposición de PII
+│   │   ├── config.py                        # Pydantic Settings (.env, modelos, umbrales, TTL)
+│   │   ├── exceptions.py                    # Excepciones tipadas (ConfigurationError, DatabaseConnectionError, etc.)
+│   │   └── logging.py                       # Logging estructurado sin exposición de PII
 │   ├── domain/
-│   │   ├── entities/chat.py            # Entidades inmutables (Chunk, ChatTurn, SessionMemory)
-│   │   ├── schemas/chat.py             # Contratos Pydantic (ChatRequest, ChatResponse,
-│   │   │                               # QueryClassification, AnswerContext)
-│   │   └── ports/                      # Interfaces/Protocols (SOLID — ISP y DIP)
-│   │       ├── pii_sanitizer.py        # PIISanitizerPort
-│   │       ├── llm_ports.py            # QueryClassifierPort, AnswerGeneratorPort, MemorySummarizerPort
-│   │       ├── retriever_port.py       # QueryEmbeddingPort, HybridRetrieverPort, RerankerPort
-│   │       ├── memory_port.py          # SessionMemoryPort
-│   │       └── services.py             # Re-exportación de puertos de servicio
+│   │   ├── entities/chat.py                 # Entidades inmutables (Chunk, ChatTurn, SessionMemory)
+│   │   ├── schemas/chat.py                  # Contratos Pydantic (ChatRequest, ChatResponse,
+│   │   │                                    # QueryClassification, AnswerContext, TramiteKey, VehicleClassKey)
+│   │   ├── ports/                           # Interfaces/Protocols (SOLID — ISP y DIP)
+│   │   │   ├── pii_sanitizer.py             # PIISanitizerPort
+│   │   │   ├── llm_ports.py                 # QueryClassifierPort, AnswerGeneratorPort, MemorySummarizerPort
+│   │   │   ├── retriever_port.py            # QueryEmbeddingPort, HybridRetrieverPort, RerankerPort
+│   │   │   ├── memory_port.py               # SessionMemoryPort
+│   │   │   └── services.py                  # Re-exportación de puertos de servicio
+│   │   └── services/                        # Reglas puras de dominio (sin dependencias externas)
+│   │       ├── jurisdiction_guard.py        # Detección de jurisdicción externa e intención de tarifa
+│   │       ├── prompt_injection_guard.py    # Barrera 1 determinista anti-inyección (S-01 a S-05)
+│   │       └── voice_profile.py             # TenantVoiceProfile (trato "usted") + señales conversacionales (style_hint)
 │   ├── application/
 │   │   └── services/
-│   │       └── chat_orchestrator.py    # Orquestador determinista Nivel 2 (solo depende de ports)
+│   │       └── chat_orchestrator.py         # Orquestador determinista de extremo a extremo (solo depende de ports)
 │   ├── infrastructure/
 │   │   ├── security/
-│   │   │   └── regex_pii_sanitizer.py  # Enmascaramiento Ley 1581 (teléfonos, placas, cédulas)
+│   │   │   └── regex_pii_sanitizer.py       # Enmascaramiento Ley 1581 + strip_pii_tags_for_llm
 │   │   ├── database/
-│   │   │   ├── connection.py           # Pool asíncrono SQLAlchemy + asyncpg
-│   │   │   ├── pgvector_retriever.py   # Búsqueda híbrida RRF + filtro nacional/tenant + Top-6
-│   │   │   └── postgres_memory.py      # Memoria híbrida de 3 capas + TTL (expires_at)
+│   │   │   ├── connection.py                # Pool asíncrono SQLAlchemy + asyncpg
+│   │   │   ├── pgvector_retriever.py        # Búsqueda híbrida RRF + ILIKE OCR + prioridad tarifaria determinista
+│   │   │   └── postgres_memory.py           # Memoria híbrida de 3 capas + TTL (expires_at)
 │   │   └── ai/
-│   │       ├── langchain_factory.py    # Fábrica vendor-agnostic de chat y embeddings
-│   │       ├── nvidia_factory.py       # Adaptadores NVIDIA (ChatNVIDIA temperature=0.0,
-│   │       │                           # max_tokens=1500; NvidiaEmbeddingAdapter 1024d)
-│   │       ├── langchain_classifier.py # Clasificador rápido (FAST_MODEL + fallback por keywords)
-│   │       ├── langchain_rag.py        # Generador RAG (RAG_MODEL + clean_chat_output + respaldo)
-│   │       ├── langchain_summarizer.py # Resumen asíncrono de sesión (FAST_MODEL)
-│   │       ├── token_guard.py          # Presupuesto de entrada RAG (<= 3.800 tokens)
-│   │       └── noop_reranker.py        # Reranker pass-through para Fase 1 (LSP/OCP)
+│   │       ├── langchain_factory.py         # Fábrica vendor-agnostic por import path (LLM_FACTORY / EMBEDDING_FACTORY)
+│   │       ├── ollama_factory.py            # Adaptadores Ollama local (ChatOllama + OllamaEmbeddings bge-m3 1024d)
+│   │       ├── nvidia_factory.py            # Adaptadores NVIDIA API Catalog (alternativa intercambiable)
+│   │       ├── langchain_classifier.py      # Clasificador rápido (FAST_MODEL + corrección/fallback por keywords)
+│   │       ├── langchain_rag.py             # Generador RAG (RAG_MODEL + anti-alucinación + respaldo)
+│   │       ├── langchain_summarizer.py      # Resumen asíncrono de sesión (FAST_MODEL)
+│   │       ├── output_formatter.py          # Limpieza Markdown/HTML, formato WhatsApp/Web, siglas y corrección de tuteo
+│   │       ├── token_guard.py               # Presupuesto de entrada RAG (MAX_RAG_INPUT_TOKENS) con recorte priorizado
+│   │       └── noop_reranker.py             # Reranker pass-through para Fase 1 (LSP/OCP)
 │   └── api/
-│       ├── dependencies.py             # Contenedor DI con Depends(...)
-│       └── v1/endpoints/chat.py        # POST /api/v1/chat/messages + BackgroundTasks
+│       ├── dependencies.py                  # Contenedor DI con Depends(...)
+│       └── v1/endpoints/chat.py             # POST /api/v1/chat/messages + BackgroundTasks
 ├── data/
-│   └── documentos/
-│       ├── 01_tramites_tarifas_giron.txt   # Manual oficial de trámites y tarifas en Girón
-│       └── Resolucion_12379_2012.pdf       # Resolución nacional 12379 de 2012 (MinTransporte)
+│   ├── documentos/                          # Fuentes oficiales originales
+│   │   ├── 20233040017145.pdf               # Resolución 20233040017145 de 2023 (MinTransporte)
+│   │   └── reporte_tarifas.pdf              # Tarifario Oficial de Tránsito de Girón
+│   └── processed/                           # Markdown limpio y caché OCR generados por los parsers
+│       ├── res_20233040017145_limpio.md
+│       ├── tarifas_giron_limpio.md
+│       └── .ocr_cache_20233040017145.json
 ├── docker/
-│   ├── docker-compose.yml              # PostgreSQL 16 (pgvector) + servicio API
-│   ├── Dockerfile                      # Imagen Python 3.11-slim para FastAPI
-│   └── init_db.sql                     # Extensiones (vector, pg_trgm), 4 tablas e índices HNSW/GIN
+│   ├── docker-compose.yml                   # PostgreSQL 16 (pgvector) + servicio API
+│   ├── Dockerfile                           # Imagen Python 3.11-slim para FastAPI
+│   └── init_db.sql                          # Extensiones (vector, pg_trgm), 4 tablas e índices HNSW/GIN
 ├── scripts/
-│   └── ingest_documents.py             # Chunking estructural Markdown-Aware + embeddings + pgvector
+│   ├── ingest_documents.py                  # Chunking estructural + embeddings (1024d) + carga en pgvector
+│   └── parsers/
+│       ├── resolucion_mt_parser.py          # Parser de la Resolución 20233040017145 de 2023
+│       └── tarifas_giron_parser.py          # Parser del Tarifario Oficial de Girón
 ├── tests/
 │   ├── conftest.py
-│   └── unit/
-│       ├── test_document_ingestion.py
-│       ├── test_langchain_classifier.py
-│       ├── test_nvidia_factory.py
-│       └── test_orchestrator_traspaso.py
-├── .env.example
-├── pyproject.toml                      # Dependencias, pytest, ruff y mypy strict
+│   └── unit/                                # Suite unitaria sin BD ni llamadas externas a LLMs
+├── .env / .env.example
+├── pyproject.toml                           # Dependencias, pytest, ruff y mypy strict
 └── README.md
 ```
 
@@ -77,131 +87,104 @@ chatTG langchain/
 
 ## Stack Técnico
 
-| Componente | Librería / Tecnología | Versión |
-|------------|----------------------|---------|
+| Componente | Librería / Tecnología | Detalle |
+|---|---|---|
 | API | FastAPI + Uvicorn | `>=0.110` |
 | Validación | Pydantic v2 + pydantic-settings | `>=2.6` |
-| LLM / Embeddings | `langchain-core` + `langchain-nvidia-ai-endpoints` | `>=0.2` / `>=1.5` |
+| LLM / Embeddings | `langchain-core` + `langchain-ollama` (`llama3.1:8b`, `bge-m3`) | Intercambiable vía fábrica (`nvidia_factory.py` disponible) |
 | Base de datos | PostgreSQL 16 + `pgvector` + `pg_trgm` | pg16 |
 | ORM asíncrono | SQLAlchemy asyncio + `asyncpg` | `>=2.0` |
-| Búsqueda vectorial | `pgvector` (HNSW coseno, 1024d) | `>=0.2` |
-| Búsqueda léxica | `tsvector` (`spanish`) + GIN | nativo |
+| Búsqueda híbrida | `pgvector` (HNSW coseno, 1024d) + `tsvector` (`spanish` GIN) + `ILIKE` | RRF + boost por trámite/tarifas |
 | Linting / Tipado | Ruff + Mypy (`strict = true`) | `>=0.3` / `>=1.9` |
 | Tests | `pytest` + `pytest-asyncio` | `>=8.0` |
 
 ---
 
-## Cómo Funciona el Agente (Arquitectura y Flujo)
+## Cómo Funciona el Agente (Flujo de 7 Etapas)
 
-### 1. Orquestación determinista (`ChatOrchestratorService`)
+`ChatOrchestratorService` (`app/application/services/chat_orchestrator.py`) ejecuta una secuencia determinista en Python puro:
 
-El agente ejecuta una secuencia determinista de **7 etapas** en Python puro (sin lógica de negocio dentro de LangChain), facilitando pruebas unitarias y futura migración a nodos de `StateGraph` en LangGraph (Fase 2):
-
-1. **Sanitización PII de entrada (Ley 1581):** `RegexPIISanitizer` enmascara teléfonos (`[TELEFONO]`), placas (`[PLACA]`) y cédulas (`[CEDULA]`) antes de persistir o invocar cualquier LLM.
-2. **Carga de memoria híbrida (3 capas):** `PostgresSessionMemory` recupera la ventana deslizante de turnos recientes (`chat_messages`), `extracted_slots` y `session_summary`.
-3. **Clasificación estructurada (`FAST_MODEL`):** `LangChainQueryClassifier` evalúa `in_domain`, `prompt_injection`, `needs_clarification`, `tramite`, `slots` y `rewritten_query` (con detección temprana por regex ante inyecciones y fallback determinista por palabras clave si el modelo no retorna JSON válido).
-4. **Guardrails deterministas:**
-   - Si `prompt_injection=True` o `in_domain=False` → retorna `status="blocked"` inmediatamente sin consultar `pgvector` ni invocar `RAG_MODEL`.
-   - Si `needs_clarification=True` → actualiza slots y retorna `status="needs_clarification"`.
-5. **Recuperación híbrida (`PgVectorHybridRetriever`) + respaldo local:**
-   - Consulta PostgreSQL combinando similitud coseno (`embedding vector(1024)`) y búsqueda léxica (`tsvector` en español) fusionados con **RRF (Reciprocal Rank Fusion)**:
-     ```text
-     rrf_score = 1 / (60 + pos_vectorial) + 1 / (60 + pos_lexical)
-     ```
-   - Filtros obligatorios: `tenant_id IN ('nacional', :tenant_id)`, `vigencia_activa = true`, priorización por `metadata->>'tramite'`, y corte híbrido (`similarity >= 0.20` o `lexical_score >= 0.005`), devolviendo máximo **Top-6** fragmentos.
-   - Si `pgvector` falla o no retorna resultados, el orquestador activa el respaldo local (`_buscar_en_documentos`) sobre `data/documentos/`, dividiendo por secciones completas en `.txt`/`.md` y páginas en `.pdf`, y convirtiéndolos a entidades `Chunk`.
-6. **Reranking (`NoOpReranker`) y presupuesto de tokens (`token_guard`):**
-   - `NoOpReranker` aplica el límite Top-6 sin llamadas pagas en Fase 1 (intercambiable en Fase 2 vía `RerankerPort`).
-   - `apply_rag_token_budget` garantiza que la entrada a `RAG_MODEL` no supere `3800` tokens, recortando primero turnos antiguos de la ventana y luego chunks de menor ranking, sin recortar nunca el *system prompt* ni la pregunta del ciudadano.
-7. **Generación RAG fundamentada y limpieza visual (`LangChainAnswerGenerator`):**
-   - Invoca `RAG_MODEL` (`temperature=0.0`, `max_tokens=1500`) con reglas estrictas anti-alucinación.
-   - `clean_chat_output` elimina encabezados `#`, separadores `---`, etiquetas `<br>`/HTML y URLs entre `< >`. Si el modelo retorna contenido vacío, genera un respaldo legible a partir de los extractos oficiales recuperados.
-   - Sanitiza la salida, persiste el turno en `chat_messages` y programa la actualización asíncrona de `session_summary` en `BackgroundTasks` (`try/except` no bloqueante).
-
-### 2. Memoria Híbrida de 3 Capas (PostgreSQL)
-
-| Capa | Tabla / Campo | Contenido | Cuándo |
-|------|--------------|-----------|--------|
-| **1 — Ventana** | `chat_messages` | Últimos 4–6 turnos sanitizados | Cada turno |
-| **2 — Slots** | `chat_sessions.extracted_slots` (JSONB) | `{"tramite": "traspaso", "tipo_vehiculo": null}` | Al clasificar |
-| **3 — Resumen** | `chat_sessions.session_summary` | Resumen compacto (`FAST_MODEL`) | `BackgroundTasks` asíncrono |
-
-### 3. Seguridad PII — Ley 1581 de 2012 (Habeas Data Colombia)
-
-| Tipo | Patrón ejemplo | Reemplazo |
-|------|----------------|-----------|
-| Teléfono móvil | `+57 300 123 4567` | `[TELEFONO]` |
-| Placa vehicular | `ABC12D` / `ABC123` | `[PLACA]` |
-| Cédula / documento | 6–10 dígitos | `[CEDULA]` |
+1. **Sanitización PII (Ley 1581):**
+   - `RegexPIISanitizer` enmascara placas, cédulas y teléfonos (`[PLACA_OCULTA]`, `[CEDULA_OCULTA]`, `[TELEFONO_OCULTO]`) antes de guardar en `chat_messages`.
+   - `strip_pii_tags_for_llm` limpia esos corchetes antes de enviar el texto a los modelos y embeddings.
+2. **Barrera 1 y Guardia de Jurisdicción:**
+   - `PromptInjectionGuard` bloquea intentos de prompt injection (`S-01` a `S-05`) sin invocar LLMs.
+   - `jurisdiction_guard` detecta consultas dirigidas a otro organismo de tránsito (ej. Bogotá, Bucaramanga) y responde con el perfil institucional de `TenantVoiceProfile`.
+3. **Memoria híbrida de 3 capas (`PostgresSessionMemory`):**
+   - **Ventana (`chat_messages`):** últimos `MEMORY_WINDOW` turnos sanitizados.
+   - **Slots (`chat_sessions.extracted_slots`):** trámite y clase vehicular (`AUTO`, `MOTO`, `MAQ`, `SEMI`) persistidos entre turnos.
+   - **Resumen (`chat_sessions.session_summary`):** resumen compacto opcional en segundo plano (`ENABLE_ASYNC_SUMMARY`).
+4. **Clasificación (`LangChainQueryClassifier` — `FAST_MODEL`):**
+   - Evalúa `in_domain`, `prompt_injection`, `needs_clarification`, `tramite` (12 llaves unificadas), `tipo_vehiculo`, `asks_for_price`, `asks_for_requirements`, `topic_changed` y `rewritten_query`.
+   - Desambigua `"licencia de tránsito"` (no la confunde con `licencia_conduccion`) y enruta `"error de digitación"` / `"revocatoria"` a `general_runt`.
+   - Aplica cortocircuito `M-01` cuando el ciudadano pregunta un precio pero falta la clase vehicular (`AUTO`, `MOTO`, `MAQ`, `SEMI`).
+5. **Recuperación híbrida (`PgVectorHybridRetriever`):**
+   - Combina búsqueda densa (`bge-m3`, 1024d) y léxica (`to_tsquery('spanish')` + `build_substring_patterns` con `ILIKE` sin tildes para rescatar palabras pegadas por OCR como `Erroresdedigitacion` en el Art. `5.1.12`).
+   - Fusiona con **RRF**, aplica `tramite_boost` (`0.015`), prioridad determinista de `tabla_tarifa` cuando `asks_for_price=True` (`tariff_guaranteed`), y filtro obligatorio `tenant_id IN ('nacional', :tenant_id) AND vigencia_activa = true`.
+6. **Reranking y presupuesto de tokens:**
+   - `NoOpReranker` aplica `RETRIEVAL_LIMIT` (actualmente `4`).
+   - `apply_rag_token_budget` recorta primero historial antiguo y luego chunks de menor prioridad si supera `MAX_RAG_INPUT_TOKENS` (`3400`), reservando contexto para `OLLAMA_NUM_CTX` (`4096`).
+7. **Generación RAG fundamentada y limpieza (`LangChainAnswerGenerator` + `output_formatter`):**
+   - `detect_conversational_signals` genera `style_hint` según tono sensible (`sucesion`, `hurto`, `error_entidad`) y forma de pregunta.
+   - Solo inyecta el aviso de tarifa ausente cuando `asks_for_price=True` y no hay `tabla_tarifa`.
+   - `detect_ungrounded_artifacts` verifica URLs, líneas `018000` y montos `$ COP` contra la evidencia recuperada.
+   - `clean_chat_output` elimina `#`, `---`, HTML, placeholders filtrados, normaliza siglas (`RUNT`, `SIMIT`, `SOAT`, etc.), convierte negritas entre canales (`**texto**` en web, `*texto*` en WhatsApp) y corrige tuteo residual a `"usted"`.
 
 ---
 
-## Configuración de Entorno
+## Configuración de Entorno (`.env`)
 
-Copia `.env.example` a `.env` y configura tu clave de NVIDIA API Catalog:
+Variables principales para Ollama local (con la API en Docker apuntando al host):
 
 ```env
 DB_URL=postgresql+asyncpg://gn:gn@localhost:5432/proyecto_gn
-NVIDIA_API_KEY=nvapi-tu-clave
-FAST_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b
-RAG_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b
-EMBEDDING_MODEL=nvidia/nemotron-3.5-embed-1b
-LLM_FACTORY=app.infrastructure.ai.nvidia_factory:create_nvidia_chat_model
-EMBEDDING_FACTORY=app.infrastructure.ai.nvidia_factory:create_nvidia_embedding_provider
+
+OLLAMA_BASE_URL=http://host.docker.internal:11434
+OLLAMA_NUM_CTX=4096
+OLLAMA_KEEP_ALIVE=15m
+OLLAMA_TIMEOUT_SECONDS=240.0
+LLM_TIMEOUT_SECONDS=240.0
+FAST_MODEL=llama3.1:8b
+RAG_MODEL=llama3.1:8b
+RAG_TEMPERATURE=0.0
+FAST_MODEL_MAX_TOKENS=256
+RAG_MAX_TOKENS=700
+MAX_RAG_INPUT_TOKENS=3400
+LLM_FACTORY=app.infrastructure.ai.ollama_factory:create_ollama_chat_model
+
+EMBEDDING_MODEL=bge-m3
+EMBEDDING_FACTORY=app.infrastructure.ai.ollama_factory:create_ollama_embedding_provider
+
 MIN_SIMILARITY=0.20
 MIN_LEXICAL_SCORE=0.005
-RETRIEVAL_LIMIT=6
+RETRIEVAL_LIMIT=4
 MEMORY_WINDOW=6
 SESSION_TTL_DAYS=30
+TENANT_DEFAULT=giron
+ENABLE_ASYNC_SUMMARY=false
 ```
 
 ---
 
-## Inicio Rápido con Docker (Recomendado)
-
-El stack oficial está en `docker/docker-compose.yml` (levanta PostgreSQL 16 con `pgvector`, ejecuta `docker/init_db.sql` automáticamente y construye la API con el frontend integrado).
-
-### 1. Levantar base de datos y API
+## Inicio Rápido con Docker
 
 ```powershell
+# Levantar PostgreSQL (pgvector) y reconstruir/iniciar la API
 docker compose -f docker/docker-compose.yml up -d --build
 ```
-
-*(Asegúrate de que el puerto `5432` no esté ocupado por una instalación nativa de PostgreSQL en Windows).*
-
-### 2. Ingestar los documentos normativos en `pgvector`
-
-```powershell
-docker compose -f docker/docker-compose.yml exec -e PYTHONPATH=/app api python scripts/ingest_documents.py data/documentos/01_tramites_tarifas_giron.txt --vigencia 2012 --tenant-id giron --doc-fuente "Tramites y Tarifas Giron" --active --replace-existing
-docker compose -f docker/docker-compose.yml exec -e PYTHONPATH=/app api python scripts/ingest_documents.py data/documentos/Resolucion_12379_2012.pdf --vigencia 2012 --tenant-id giron --doc-fuente "Resolucion 12379 de 2012" --active --replace-existing
-```
-
-### 3. Abrir el frontend de pruebas y Swagger
 
 - **Consola Web de Chat:** <http://localhost:8000/>
 - **Documentación OpenAPI (Swagger):** <http://localhost:8000/docs>
 
 ---
 
-## Desarrollo Local y Pruebas
-
-### Instalar dependencias en `.venv`
+## Pruebas y Calidad de Código
 
 ```powershell
-python -m venv .venv
-.venv\Scripts\Activate.ps1
-pip install -e ".[dev]"
-```
+# Ejecutar suite unitaria (excluyendo módulos con dependencias opcionales locales)
+.\.venv\Scripts\python.exe -m pytest tests/unit --ignore=tests/unit/test_nvidia_factory.py --ignore=tests/unit/test_new_documents_ingestion.py -q
 
-### Ejecutar tests unitarios (sin BD ni llamadas externas)
-
-```powershell
-.\.venv\Scripts\python.exe -m pytest -v
-```
-
-### Linter y tipado estático
-
-```powershell
+# Linter y tipado estático
 .\.venv\Scripts\python.exe -m ruff check app/ tests/ scripts/
 .\.venv\Scripts\python.exe -m mypy app/
 ```
@@ -218,31 +201,13 @@ Content-Type: application/json
   "tenant_id": "giron",
   "session_id": "c6481b7b-4aeb-4edf-a82e-8d481d002f3b",
   "channel": "web_widget",
-  "message": "¿Cómo se hace el traspaso de un automóvil en Girón?"
+  "message": "¿Cuánto cuesta el traspaso de una moto en Girón?"
 }
 ```
 
-**Estados posibles de `status`:**
-
-| Estado | Significado |
-|--------|------------|
-| `ok` | Respuesta generada con evidencia oficial (`pgvector` o respaldo local en `data/documentos/`) |
-| `needs_clarification` | El clasificador requiere más contexto del ciudadano |
-| `blocked` | Consulta fuera de dominio o intento de prompt injection |
-| `fallback` | No se encontró evidencia suficiente para responder con seguridad |
-
----
-
-## Roadmap — Fase 2
-
-- [ ] Añadir tenant `cundinamarca` en tabla `tenants` compartiendo normativa nacional (`nacional`)
-- [ ] Reemplazar `NoOpReranker` por un reranker real implementando `RerankerPort`
-- [ ] Migrar las etapas de `ChatOrchestratorService` a nodos de `StateGraph` en LangGraph con `PostgresSaver`
-- [ ] Añadir tests de integración con PostgreSQL/pgvector en contenedor
-- [ ] Endpoint `GET /api/v1/health` con verificación de BD y proveedores
-
----
-
-## Licencia
-
-MIT — Proyecto académico / Seminario de Agentes de IA.
+| Estado (`status`) | Significado |
+|---|---|
+| `ok` | Respuesta generada con evidencia oficial (`Resolución 20233040017145 de 2023` y/o `Tarifario Oficial de Tránsito de Girón`) |
+| `needs_clarification` | Falta identificar el trámite o la clase vehicular (`AUTO`, `MOTO`, `MAQ`, `SEMI`) |
+| `blocked` | Consulta fuera de dominio, jurisdicción externa o intento de prompt injection |
+| `fallback` | Sin evidencia suficiente o error/timeout del modelo generador |

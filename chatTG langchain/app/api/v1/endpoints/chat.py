@@ -7,6 +7,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends
 
 from app.api.dependencies import get_chat_orchestrator, get_memory_summarizer, get_session_memory
 from app.application.services.chat_orchestrator import ChatOrchestratorService
+from app.core.config import Settings, get_settings
 from app.domain.entities.chat import SessionMemory
 from app.domain.ports.services import MemorySummarizerPort, SessionMemoryPort
 from app.domain.schemas.chat import ChatRequest, ChatResponse
@@ -51,6 +52,7 @@ async def post_chat_message(
     orchestrator: Annotated[ChatOrchestratorService, Depends(get_chat_orchestrator)],
     memory: Annotated[SessionMemoryPort, Depends(get_session_memory)],
     summarizer: Annotated[MemorySummarizerPort, Depends(get_memory_summarizer)],
+    settings: Annotated[Settings | None, Depends(get_settings)] = None,
 ) -> ChatResponse:
     """Atiende una consulta ciudadana y programa la actualización de resumen en segundo plano.
 
@@ -84,13 +86,15 @@ async def post_chat_message(
         >>> # {"tenant_id": "giron", "session_id": "...", "channel": "web", "message": "traspaso"}
     """
     response = await orchestrator.execute(request)
-    background_tasks.add_task(
-        refresh_session_summary,
-        memory,
-        summarizer,
-        str(request.session_id),
-        request.tenant_id,
-    )
+    active_settings = settings or get_settings()
+    if active_settings.enable_async_summary and response.status != "blocked":
+        background_tasks.add_task(
+            refresh_session_summary,
+            memory,
+            summarizer,
+            str(request.session_id),
+            request.tenant_id,
+        )
     return response
 
 

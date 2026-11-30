@@ -14,7 +14,11 @@ from starlette.responses import Response
 
 from app.api.v1.endpoints.chat import router as chat_router
 from app.core.config import get_settings
-from app.core.exceptions import DatabaseConnectionError, SessionNotFoundError
+from app.core.exceptions import (
+    ConfigurationError,
+    DatabaseConnectionError,
+    SessionNotFoundError,
+)
 from app.core.logging import configure_logging, get_logger
 from app.infrastructure.database.connection import create_database_engine
 
@@ -64,6 +68,15 @@ async def request_context(
         (time.perf_counter() - start) * 1000,
     )
     return response
+
+
+@app.exception_handler(ConfigurationError)
+async def handle_configuration_error(
+    request: Request, error: ConfigurationError
+) -> JSONResponse:
+    """Devuelve JSON estructurado si falta configuración de proveedores."""
+    LOGGER.error("Error de configuración en %s: %s", request.url.path, error)
+    return JSONResponse(status_code=500, content={"detail": str(error)})
 
 
 @app.exception_handler(DatabaseConnectionError)

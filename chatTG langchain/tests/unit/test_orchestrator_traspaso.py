@@ -20,20 +20,35 @@ Escenarios cubiertos:
     6. Bloqueo de consulta fuera del dominio de tránsito.
 """
 
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 from uuid import UUID
 
 import pytest
+from langchain_core.messages import AIMessage
+from langchain_core.runnables import RunnableLambda
 
 from app.api.dependencies import get_pii_sanitizer
 from app.api.v1.endpoints.chat import refresh_session_summary
 from app.application.services.chat_orchestrator import ChatOrchestratorService
+from app.core.config import Settings
 from app.domain.entities.chat import ChatTurn, Chunk, SessionMemory
 from app.domain.ports.llm_ports import MemorySummarizerPort
 from app.domain.ports.pii_sanitizer import PIISanitizerPort
 from app.domain.schemas.chat import AnswerContext, ChatRequest, QueryClassification
-from app.infrastructure.ai.langchain_rag import clean_chat_output
+from app.infrastructure.ai.langchain_classifier import (
+    _classify_deterministic,
+    _clean_rewritten_query,
+)
+from app.infrastructure.ai.langchain_rag import (
+    LangChainAnswerGenerator,
+    clean_chat_output,
+    detect_ungrounded_artifacts,
+)
 from app.infrastructure.ai.token_guard import apply_rag_token_budget
+from app.infrastructure.database.pgvector_retriever import (
+    HYBRID_SEARCH_SQL,
+    _build_lexical_or_query,
+)
 from app.infrastructure.security.regex_pii_sanitizer import RegexPIISanitizer
 from scripts.ingest_documents import split_markdown
 
@@ -187,7 +202,14 @@ class FakeRetriever:
         self.received: tuple[str, str, str | None, int] | None = None
 
     async def retrieve(
-        self, tenant_id: str, query: str, tramite: str | None, limit: int
+        self,
+        tenant_id: str,
+        query: str,
+        tramite: str | None,
+        limit: int,
+        include_tariffs: bool = True,
+        prioritize_tariffs: bool = False,
+        vehicle_class: str | None = None,
     ) -> list[Chunk]:
         """Captura los filtros de búsqueda y retorna los chunks que superan los umbrales.
 
@@ -473,10 +495,9 @@ async def test_pii_enmascarado_en_clasificador_y_en_memoria() -> None:
         build_request("Traspaso placa ABC123 cédula 12345678 teléfono 3001234567")
     )
 
-    # El clasificador NO debe ver la placa, cédula ni teléfono originales
-    assert "[PLACA]" in classifier.received_query
-    assert "[CEDULA]" in classifier.received_query
-    assert "[TELEFONO]" in classifier.received_query
+    # El clasificador NO debe ver la placa, cédula ni teléfono originales (ni corchetes)
+    assert "[" not in classifier.received_query
+    assert "]" not in classifier.received_query
     assert "ABC123" not in classifier.received_query
     assert "12345678" not in classifier.received_query
     assert "3001234567" not in classifier.received_query
@@ -484,8 +505,9 @@ async def test_pii_enmascarado_en_clasificador_y_en_memoria() -> None:
     # La memoria tampoco debe contener PII del ciudadano ni de la respuesta
     assert memory.saved is not None
     user_saved, assistant_saved = memory.saved
-    assert "[PLACA]" in user_saved
-    assert "[CEDULA]" in user_saved
+    assert "[PLACA_OCULTA]" in user_saved
+    assert "[CEDULA_OCULTA]" in user_saved
+    assert "[TELEFONO_OCULTO]" in user_saved
     # La respuesta del generador contenía cédula y placa → deben estar enmascaradas
     assert "87654321" not in assistant_saved
     assert "XYZ789" not in assistant_saved
@@ -554,7 +576,7 @@ async def test_fallback_cuando_ninguna_fuente_supera_umbral_de_similitud(
     )
 
     response = await service.execute(
-        build_request("¿Cuánto cuesta hacer un traspaso en Girón?")
+        build_request("¿Cuánto cuesta hacer un traspaso de automóvil en Girón?")
     )
 
     assert response.status == "fallback"
@@ -968,7 +990,7 @@ def test_clean_chat_output_elimina_markdown_ruidoso_y_html() -> None:
 
 @pytest.mark.asyncio
 async def test_fallback_local_data_documentos_responde_como_hacer_traspaso() -> None:
-    """Si pgvector no devuelve chunks, el orquestador usa data/documentos/ y genera respuesta."""
+    """Si pgvector no devuelve chunks, el orquestador usa data/processed/ y genera respuesta."""
     memory = FakeMemory()
     classifier = FakeClassifier(
         QueryClassification(
@@ -981,7 +1003,7 @@ async def test_fallback_local_data_documentos_responde_como_hacer_traspaso() -> 
     )
     retriever = FakeRetriever([])  # Simula pgvector vacío o sin resultados
     generator = FakeAnswerGenerator(
-        "Para hacer el traspaso en Girón debe presentar FUN, contrato autenticado, SOAT y RTM."
+        "Para hacer el traspaso en Girón debe cumplir el Artículo 5.3.2.1; tarifa AUTO $283.004 COP."
     )
     service = build_service(
         classifier=classifier,
@@ -996,11 +1018,125 @@ async def test_fallback_local_data_documentos_responde_como_hacer_traspaso() -> 
 
     assert response.status == "ok"
     assert generator.context is not None
+    assert any("Traspaso" in chunk.content for chunk in generator.context.chunks)
     assert any(
-        "Formulario Único Nacional" in chunk.content
-        for chunk in generator.context.chunks
+        src in ("Tarifario Oficial de Tránsito de Girón", "Resolución 20233040017145 de 2023")
+        for src in response.sources
     )
-    assert any("01_tramites_tarifas_giron.txt" == src for src in response.sources)
+    assert not any(
+        src.lower().endswith((".txt", ".pdf", ".md")) for src in response.sources
+    )
+
+
+def test_detect_ungrounded_artifacts_identifica_urls_y_telefonos_inventados() -> None:
+    """Detecta URLs y líneas 018000 generadas que no constan en la evidencia."""
+    chunks = [
+        Chunk(
+            chunk_id=1,
+            tenant_id="giron",
+            content="El traspaso en Girón cuesta $285.000 COP según normativa vigente.",
+            source="Manual Girón",
+            chunk_type="texto_legal",
+            similarity=0.85,
+        )
+    ]
+    answer = (
+        "Consulta https://sitio-inventado.gov.co o llama al 018000 123 4567 "
+        "para agendar cita."
+    )
+
+    artifacts = detect_ungrounded_artifacts(answer, chunks)
+
+    assert "https://sitio-inventado.gov.co" in artifacts
+    assert "018000 123 4567" in artifacts
+
+
+def test_clean_chat_output_whatsapp_elimina_negritas() -> None:
+    """Verifica que strip_bold=True limpia negritas Markdown para canal WhatsApp."""
+    cleaned = clean_chat_output("**Requisitos:**\n1. Llevar cédula.", strip_bold=True)
+    assert "**" not in cleaned
+    assert "Requisitos:" in cleaned
+
+
+def test_clasificador_determinista_pide_aclaracion_en_frase_larga_ambigua() -> None:
+    """Frases ambiguas de más de 3 palabras sin trámite deben pedir aclaración."""
+    res = _classify_deterministic("Tengo un carro y quiero hacer un trámite")
+    assert res.needs_clarification is True
+    assert res.tramite is None
+    assert "trámite" in res.clarification_question.lower()
+
+
+def test_clasificador_pide_clase_vehicular_si_pregunta_tarifa_sin_vehiculo() -> None:
+    """Si pregunta cuánto cuesta un traspaso sin indicar vehículo, pide aclaración."""
+    res = _classify_deterministic("¿Cuánto cuesta un traspaso en Girón?")
+    assert res.tramite == "traspaso"
+    assert res.needs_clarification is True
+    assert "vehículo" in res.clarification_question.lower()
+
+
+@pytest.mark.asyncio
+async def test_contingencia_cuando_rag_model_devuelve_vacio() -> None:
+    """Si RAG_MODEL devuelve texto vacío, responde fallback limpio sin chunks crudos."""
+    empty_model = RunnableLambda(lambda _: AIMessage(content=""))
+    settings = Settings(_env_file=None, rag_model="test-rag", llm_factory="unused")
+
+    with patch(
+        "app.infrastructure.ai.langchain_rag.create_chat_model",
+        return_value=empty_model,
+    ):
+        generator = LangChainAnswerGenerator(settings)
+
+    service = ChatOrchestratorService(
+        sanitizer=RegexPIISanitizer(),
+        classifier=FakeClassifier(
+            QueryClassification(
+                in_domain=True,
+                prompt_injection=False,
+                needs_clarification=False,
+                tramite="traspaso",
+            )
+        ),
+        retriever=FakeRetriever(_chunks_traspaso()),
+        reranker=FakeReranker(),
+        generator=generator,
+        memory=FakeMemory(),
+        min_similarity=0.35,
+        retrieval_limit=6,
+    )
+
+    response = await service.execute(build_request("¿Cómo hago un traspaso en Girón?"))
+
+    assert response.status == "fallback"
+    assert response.sources == []
+    assert "Fuente (" not in response.answer
+    assert "Tránsito de Girón" in response.answer
+
+
+def test_rewritten_query_elimina_marcadores_pii() -> None:
+    """Verifica que los marcadores de privacidad se eliminen de rewritten_query."""
+    cleaned = _clean_rewritten_query(
+        "Traspaso placa [PLACA] cédula [CEDULA_OCULTA] teléfono [TELEFONO]",
+        "traspaso",
+    )
+    assert "[PLACA]" not in cleaned
+    assert "[CEDULA_OCULTA]" not in cleaned
+    assert "[TELEFONO]" not in cleaned
+    assert "Traspaso placa" in cleaned
+
+
+def test_pgvector_sql_prioriza_tramite_sin_excluir_y_usa_or_lexico() -> None:
+    """Verifica que SQL prioriza por trámite en ORDER BY y usa OR en rama léxica."""
+    sql_text = str(HYBRID_SEARCH_SQL)
+    assert "to_tsquery('spanish', :lexical_query)" in sql_text
+    assert "ORDER BY" in sql_text
+    assert "metadata ->> 'tramite' = :tramite" in sql_text
+    assert "final_score DESC" in sql_text.split("ORDER BY", maxsplit=1)[1]
+    assert "metadata ->> 'tramite' = :tramite" not in sql_text.split("WHERE", maxsplit=1)[0]
+
+    or_query = _build_lexical_or_query("¿Qué requisitos para licencia B1?")
+    assert " | " in or_query
+    assert "licencia" in or_query
+    assert "b1" in or_query
 
 
 

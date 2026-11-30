@@ -19,13 +19,21 @@ def _get_api_key() -> str:
 
 def create_nvidia_chat_model(model_name: str) -> BaseChatModel:
     """Construye un modelo NVIDIA compatible con LangChain."""
-    return ChatNVIDIA(
-        model=model_name,
-        api_key=_get_api_key(),
-        temperature=0.0,
-        max_tokens=1500,
-        usage_telemetry_enabled=False,
-    )
+    settings = get_settings()
+    kwargs: dict[str, object] = {
+        "model": model_name,
+        "api_key": _get_api_key(),
+        "temperature": 0.0,
+        "max_tokens": 4096,
+        "timeout": settings.llm_timeout_seconds,
+        "chat_template_kwargs": {"enable_thinking": False},
+        "usage_telemetry_enabled": False,
+    }
+    if "nemotron" in model_name.lower():
+        kwargs["extra_body"] = {
+            "chat_template_kwargs": {"force_nonempty_content": True}
+        }
+    return ChatNVIDIA(**kwargs)
 
 
 class NvidiaEmbeddingAdapter(QueryEmbeddingPort):

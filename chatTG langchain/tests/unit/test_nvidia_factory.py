@@ -12,7 +12,7 @@ def test_chat_factory_uses_configured_model_and_api_key(monkeypatch: pytest.Monk
     monkeypatch.setattr(
         nvidia_factory,
         "get_settings",
-        Mock(return_value=Settings(nvidia_api_key=SecretStr("nvapi-test-key"))),
+        Mock(return_value=Settings(_env_file=None, nvidia_api_key=SecretStr("nvapi-test-key"))),
     )
     chat_model = Mock()
     constructor = Mock(return_value=chat_model)
@@ -24,7 +24,9 @@ def test_chat_factory_uses_configured_model_and_api_key(monkeypatch: pytest.Monk
         model="nvidia/test-model",
         api_key="nvapi-test-key",
         temperature=0.0,
-        max_tokens=1500,
+        max_tokens=4096,
+        timeout=180.0,
+        chat_template_kwargs={"enable_thinking": False},
         usage_telemetry_enabled=False,
     )
     assert result is chat_model
@@ -37,7 +39,7 @@ async def test_embedding_factory_adapts_async_1024_dimension_query(
     monkeypatch.setattr(
         nvidia_factory,
         "get_settings",
-        Mock(return_value=Settings(nvidia_api_key=SecretStr("nvapi-test-key"))),
+        Mock(return_value=Settings(_env_file=None, nvidia_api_key=SecretStr("nvapi-test-key"))),
     )
     vector = [0.25] * 1024
     client = Mock()
@@ -62,7 +64,7 @@ def test_chat_factory_requires_nvidia_api_key(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setattr(
         nvidia_factory,
         "get_settings",
-        Mock(return_value=Settings(nvidia_api_key=SecretStr(""))),
+        Mock(return_value=Settings(_env_file=None, nvidia_api_key=SecretStr(""))),
     )
 
     with pytest.raises(ConfigurationError, match="NVIDIA_API_KEY"):

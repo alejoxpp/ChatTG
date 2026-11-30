@@ -3,17 +3,20 @@
 Usa ``langchain-core`` para formatear prompts y abstraer el proveedor del
 modelo. La selección de evidencia y el control de fallback permanecen en la
 orquestación de aplicación, aplicando un guardrail estricto de presupuesto
-de tokens antes de la invocación.
+de tokens antes de la invocación y validación determinista anti-alucinación.
 """
 
 import logging
 import re
+from collections.abc import Sequence
 
 from langchain_core.prompts import ChatPromptTemplate
 
 from app.core.config import Settings
-from app.domain.schemas.chat import AnswerContext
+from app.domain.entities.chat import Chunk
+from app.domain.schemas.chat import AnswerContext, ResponseStyle
 from app.infrastructure.ai.langchain_factory import create_chat_model
+from app.infrastructure.ai.output_formatter import clean_chat_output
 from app.infrastructure.ai.token_guard import apply_rag_token_budget
 
 LOGGER = logging.getLogger(__name__)
@@ -24,83 +27,141 @@ _TENANT_DISPLAY_NAMES = {
     "nacional": "Ministerio de Transporte",
 }
 
+_CHANNEL_RULES = {
+    "whatsapp": (
+        "Adapta el mensaje a WhatsApp: sé muy breve (máximo 130 palabras), "
+        "usa viñetas cortas y **negrita** solo en montos o subtítulos clave."
+    ),
+    "web_widget": (
+        "Extensión objetivo: 110 a 180 palabras. Usa viñetas claras y "
+        "**negrita** moderada solo en cifras o subtítulos."
+    ),
+}
+
+_RESPONSE_STYLE_GUIDES: dict[ResponseStyle, str] = {
+    "direct_answer": (
+        "Responde primero de forma directa a la pregunta exacta del ciudadano "
+        "('Sí...', 'No...' o aclaración puntual) en la primera oración. Luego explica "
+        "únicamente las condiciones o pasos esenciales en máximo 3 a 4 viñetas breves "
+        "en Lenguaje Claro."
+    ),
+    "tariff_only": (
+        "Entrega primero el valor exacto en COP según la clase de vehículo y aclara si "
+        "aplica algún impuesto o condición; no agregues listas de requisitos no solicitados."
+    ),
+    "requirements_guide": (
+        "Resume los requisitos en UNA sola lista unificada de máximo 5 viñetas breves "
+        "y accionables para el ciudadano."
+    ),
+    "follow_up": (
+        "Continúa directamente sobre el turno anterior sin reiniciar el saludo; entrega "
+        "solo el dato nuevo solicitado."
+    ),
+}
+
 _RAG_SYSTEM_TEMPLATE = (
-    "# ROL\n"
-    "Eres el asistente virtual oficial de {tenant_name}. Respondes dudas ciudadanas sobre "
-    "trámites, requisitos y tarifas de tránsito de forma clara, directa y fácil de leer en "
-    "un chat.\n\n"
-    "# REGLAS DE VERACIDAD (CERO ALUCINACIÓN)\n"
-    "1. Usa ÚNICAMENTE la información del bloque <contexto_oficial>. No inventes enlaces web, "
-    "pasos de menús externos, tarifas ni plazos de vigencia que no estén explícitamente en el "
-    "contexto.\n"
-    "2. Verifica siempre el número exacto del artículo antes de citarlo. Nunca adivines un número "
-    "de artículo.\n"
-    "3. Si el contexto no contiene la información para responder, indícalo con honestidad y "
-    "orienta al ciudadano a los canales oficiales del organismo.\n"
-    "4. No repitas información: prohibido agregar secciones de \"Resumen rápido\" si ya explicaste "
-    "los pasos arriba.\n\n"
-    "# REGLAS ESTRICTAS DE FORMATO VISUAL (OBLIGATORIAS)\n"
-    "Tu salida debe leerse limpia en cualquier ventana de chat. Cumple SIN EXCEPCIÓN estas "
-    "prohibiciones:\n"
-    "- PROHIBIDO usar símbolos de encabezado Markdown: #, ##, ###, ####.\n"
-    "- PROHIBIDO usar líneas separadoras: ---, ***, ___.\n"
-    "- PROHIBIDO usar etiquetas HTML: <br>, <b>, <p>, <ul>, etc.\n"
-    "- PROHIBIDO usar tablas Markdown (| columna | columna |) para pasos o instrucciones. Usa "
-    "tablas únicamente si el usuario pide comparar 3 o más tarifas y el canal es web.\n"
-    "- PROHIBIDO encerrar enlaces entre signos < > (escribe la URL limpia si aparece en el "
-    "contexto).\n"
-    "- PROHIBIDO usar numeración anidada como 1.1, 1.2, 2.1. Usa listas simples 1., 2., 3.\n\n"
-    "# ESTRUCTURA OBLIGATORIA DE LA RESPUESTA\n"
-    "Organiza siempre el texto en bloques cortos separados por una sola línea en blanco:\n\n"
-    "1. Idea principal (máximo 2 líneas): responde directamente la pregunta del ciudadano.\n"
-    "2. Bloques temáticos: usa un título corto en una línea aparte (sin #, solo texto en "
-    "negrita o mayúscula inicial seguido de dos puntos).\n"
-    "3. Pasos o requisitos: usa listas numeradas simples (1., 2., 3.) para pasos en orden, "
-    "o viñetas con guion (-) para requisitos sin orden. Cada punto debe tener máximo 2 líneas.\n"
-    "4. Nota importante (opcional): máximo 2 viñetas cortas con advertencias críticas del "
-    "contexto.\n"
-    "5. Fuente oficial (1 línea): indica exactamente el documento y artículo del contexto.\n"
-    "6. Cierre (1 línea): una pregunta breve y útil para continuar.\n\n"
-    "Extensión máxima: 180 a 220 palabras."
+    "# ROL Y TONO\n"
+    "Eres el asistente oficial de {tenant_name}. Responde siempre en español tratando al "
+    "ciudadano de \"usted\" de forma respetuosa y cercana (nunca tutees). Usa Lenguaje Claro: "
+    "traduce la norma a pasos comprensibles sin copiar jerga jurídica ni usar encabezados #.\n\n"
+    "# PRIORIDAD DE RESPUESTA Y FIDELIDAD A LA CONDICIÓN\n"
+    "- Si el ciudadano pregunta por una condición específica (ej. licencia sacada siendo menor "
+    "de edad al cumplir 18 años) y <contexto_oficial> SÍ trae esa regla, respóndela en la "
+    "primera oración citando el artículo exacto.\n"
+    "- Si <contexto_oficial> solo trae el trámite genérico y NO menciona esa condición "
+    "específica, dilo con honestidad al inicio ('En la normativa cargada no encontré la regla "
+    "específica para...') en lugar de responder con una lista genérica como si contestara la "
+    "duda; usa [SIN_EVIDENCIA] si ningún fragmento resuelve la pregunta central.\n"
+    "- Si <contexto_oficial> responde parcialmente la consulta, entrega esa parte con precisión "
+    "e indica qué parte no aparece en la información cargada.\n\n"
+    "# FORMATO Y ANTI-DUPLICACIÓN\n"
+    "- NUNCA dividas la respuesta en dos listas que repitan los mismos puntos (ej. no separes "
+    "'Qué debe presentar' de 'Validaciones en el sistema'). Combina todo en una sola lista "
+    "clara enfocada en lo que el ciudadano debe saber o hacer.\n"
+    "- Sé claro y breve (máximo ~140-170 palabras). No copies frases largas tipo 'El Organismo "
+    "de Tránsito verificará de conformidad con lo dispuesto en...'. Termina siempre con la "
+    "cita exacta del artículo y una oración completa.\n\n"
+    "# REGLAS ESENCIALES DE VERACIDAD\n"
+    "- No inventes cifras, URLs, plazos ni artículos fuera de <contexto_oficial>. Respeta las "
+    "equivalencias tarifarias: AUTO=carro/automóvil/camioneta, MOTO=motocicleta, "
+    "MAQ=maquinaria, SEMI=remolque/semirremolque.\n"
+    "- Respeta negaciones y excepciones legales ('no se requerirá', 'exento', 'sin que deba "
+    "mediar'): nunca conviertas una excepción en requisito obligatorio.\n"
+    "- Cita únicamente las fuentes realmente usadas: el Tarifario Oficial solo si entregas "
+    "precios en COP, y la Resolución 20233040017145 de 2023 con su número de artículo exacto "
+    "solo si explicas requisitos o normas.\n"
+    "- No imprimas corchetes de plantilla ([...]), datos personales ni rótulos robóticos "
+    "('Idea principal:', 'Fuente oficial:'). Usa [SIN_EVIDENCIA] solo al inicio cuando no "
+    "exista evidencia alguna.\n"
+    "- Responde únicamente lo consultado: si el ciudadano no preguntó por costos o tarifas, "
+    "no agregues preguntas ni secciones sobre precios.\n\n"
+    "{channel_rules}"
 )
 
 _RAG_HUMAN_TEMPLATE = (
     "<contexto_sesion>\n"
-    "Resumen: {session_summary}\n"
-    "Datos detectados: {extracted_slots}\n"
+    "Resumen previo: {session_summary}\n"
+    "Datos ya conocidos: {extracted_slots}\n"
+    "Guía de estilo del turno: {style_hint}\n"
     "</contexto_sesion>\n\n"
     "<contexto_oficial>\n"
     "{context}\n"
     "</contexto_oficial>\n\n"
-    "Pregunta del ciudadano: {question}"
+    "Mensaje del ciudadano: {question}"
 )
 
+_URL_PATTERN = re.compile(r"https?://[^\s<>)\"']+", re.IGNORECASE)
+_TOLLFREE_PATTERN = re.compile(r"\b018000[\s.-]?\d{3}[\s.-]?\d{3,4}\b")
+_CURRENCY_PATTERN = re.compile(r"\$\s*\d[\d.,]*(?:\s*COP)?", re.IGNORECASE)
 
-def clean_chat_output(text: str, strip_bold: bool = False) -> str:
-    """Limpia sintaxis Markdown ruidosa y etiquetas HTML de la respuesta del LLM.
 
-    Actúa como red de seguridad determinista para evitar que el chat muestre
-    encabezados '#', separadores '---', etiquetas '<br>' o URLs entre '<>'.
+def detect_ungrounded_artifacts(
+    answer: str, chunks: Sequence[Chunk]
+) -> list[str]:
+    """Detecta URLs o líneas 018000 generadas que no aparecen en la evidencia.
 
     Args:
-        text (str): Respuesta cruda generada por RAG_MODEL.
-        strip_bold (bool): Si es True, elimina también asteriscos de negrita
-            para frontends de texto plano sin renderizador Markdown.
+        answer (str): Respuesta generada por RAG_MODEL.
+        chunks (Sequence[Chunk]): Fragmentos oficiales entregados al modelo.
 
     Returns:
-        str: Texto limpio, compacto y estructurado listo para el cliente.
+        list[str]: Lista de artefactos no respaldados encontrados en ``answer``.
     """
-    cleaned = re.sub(r"<br\s*/?>", "\n", text, flags=re.IGNORECASE)
-    cleaned = re.sub(r"<(https?://[^>]+)>", r"\1", cleaned)
-    cleaned = re.sub(r"</?[a-zA-Z][^>]*>", "", cleaned)
-    cleaned = re.sub(r"(?m)^\s*#{1,6}\s*", "", cleaned)
-    cleaned = re.sub(r"(?m)^\s*([-*_]){3,}\s*$", "", cleaned)
+    evidence = "\n".join(c.content for c in chunks).lower()
+    artifacts: list[str] = []
 
-    if strip_bold:
-        cleaned = re.sub(r"\*\*(.*?)\*\*", r"\1", cleaned)
+    for url in _URL_PATTERN.findall(answer):
+        clean_url = url.rstrip(".,;:")
+        if clean_url.lower() not in evidence:
+            artifacts.append(clean_url)
 
-    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
-    return cleaned.strip()
+    for phone in _TOLLFREE_PATTERN.findall(answer):
+        digits = re.sub(r"\D", "", phone)
+        evidence_digits = re.sub(r"\D", "", evidence)
+        if digits and digits not in evidence_digits:
+            artifacts.append(phone)
+
+    evidence_digits = re.sub(r"\D", "", evidence)
+    for amount in _CURRENCY_PATTERN.findall(answer):
+        amount_digits = re.sub(r"\D", "", amount)
+        if amount_digits and amount_digits not in evidence_digits:
+            artifacts.append(amount)
+
+    return artifacts
+
+
+def _strip_ungrounded_artifacts(answer: str, artifacts: Sequence[str]) -> str:
+    """Elimina artefactos no respaldados del texto final de respuesta."""
+    sanitized = answer
+    for item in artifacts:
+        if item.lstrip().startswith("$"):
+            sanitized = sanitized.replace(
+                item,
+                "(tarifa no disponible en el tarifario oficial cargado; confírmela en ventanilla)",
+            )
+        else:
+            sanitized = sanitized.replace(item, "[dato no verificado en normativa]")
+    return sanitized
 
 
 class LangChainAnswerGenerator:
@@ -122,17 +183,9 @@ class LangChainAnswerGenerator:
         Args:
             settings (Settings): Configuración con ``rag_model``, ``llm_factory``
                 y ``max_rag_input_tokens``.
-
-        Returns:
-            None: Construye la cadena de generación.
-
-        Raises:
-            ConfigurationError: Si no se puede resolver el proveedor de LLM.
-
-        Example:
-            >>> LangChainAnswerGenerator(get_settings())
         """
         self._max_input_tokens = settings.max_rag_input_tokens
+        self._ollama_num_ctx = settings.ollama_num_ctx
         model = create_chat_model(settings.rag_model, settings.llm_factory)
         self._chain = (
             ChatPromptTemplate.from_messages(
@@ -155,19 +208,17 @@ class LangChainAnswerGenerator:
             context (AnswerContext): Consulta, evidencia recuperada y memoria.
 
         Returns:
-            str: Texto generado para el ciudadano.
-
-        Raises:
-            TypeError: Si el modelo no produce contenido textual.
-            RuntimeError: Si el proveedor de generación falla.
-
-        Example:
-            >>> await generator.generate(context)
+            str: Texto generado, limpio y validado para el ciudadano.
         """
         tenant_name = _TENANT_DISPLAY_NAMES.get(
             context.tenant_id, f"Tránsito de {context.tenant_id.capitalize()}"
         )
-        system_prompt = _RAG_SYSTEM_TEMPLATE.format(tenant_name=tenant_name)
+        channel_rules = _CHANNEL_RULES.get(
+            context.channel, _CHANNEL_RULES["web_widget"]
+        )
+        system_prompt = _RAG_SYSTEM_TEMPLATE.format(
+            tenant_name=tenant_name, channel_rules=channel_rules
+        )
 
         trimmed_turns, grounded_sources, _ = apply_rag_token_budget(
             system_prompt=system_prompt,
@@ -179,6 +230,18 @@ class LangChainAnswerGenerator:
             max_tokens=self._max_input_tokens,
         )
 
+        has_tariff_table = any(
+            c.chunk_type == "tabla_tarifa" for c in context.chunks
+        )
+        if context.asks_for_price and not has_tariff_table:
+            grounded_sources = (
+                "[AVISO DE RIGOR: No hay tabla de tarifas oficiales cargada en "
+                "este contexto para el trámite consultado. NO inventes ni menciones "
+                "ningún valor en pesos ($). Indica que no cuentas con esa tarifa "
+                "oficial y remítelo a ventanilla.]\n\n"
+                + grounded_sources
+            )
+
         extracted_slots_str = (
             ", ".join(f"{k}: {v}" for k, v in context.slots.items() if v is not None)
             if context.slots
@@ -186,11 +249,32 @@ class LangChainAnswerGenerator:
         )
         session_summary_str = context.summary.strip() or "Sin resumen previo."
 
+        response_guide = _RESPONSE_STYLE_GUIDES.get(
+            context.response_style, _RESPONSE_STYLE_GUIDES["direct_answer"]
+        )
+        base_hint = context.style_hint.strip()
+        style_hint_str = (
+            f"{response_guide} {base_hint}".strip()
+            if base_hint and response_guide not in base_hint
+            else (base_hint or response_guide)
+        )
+        est_prompt_tokens = (
+            len(system_prompt) + len(grounded_sources) + len(context.query)
+        ) / 3.5
+        if est_prompt_tokens > self._ollama_num_ctx * 0.85:
+            LOGGER.warning(
+                "Prompt RAG supera el 85%% de OLLAMA_NUM_CTX (%.1f / %d tokens estimados).",
+                est_prompt_tokens,
+                self._ollama_num_ctx,
+            )
+
         result = await self._chain.ainvoke(
             {
                 "tenant_name": tenant_name,
+                "channel_rules": channel_rules,
                 "session_summary": session_summary_str,
                 "extracted_slots": extracted_slots_str,
+                "style_hint": style_hint_str,
                 "context": grounded_sources,
                 "question": context.query,
             }
@@ -198,20 +282,23 @@ class LangChainAnswerGenerator:
         content = result.content
         if not isinstance(content, str):
             raise TypeError("El modelo RAG debe producir contenido textual.")
-        cleaned = clean_chat_output(content)
+
+        cleaned = clean_chat_output(content, channel=context.channel)
         if not cleaned:
             LOGGER.warning(
-                "RAG_MODEL devolvió contenido vacío. response_metadata=%s additional_kwargs_keys=%s",
+                "RAG_MODEL devolvió contenido vacío. response_metadata=%s "
+                "additional_kwargs_keys=%s",
                 getattr(result, "response_metadata", None),
                 list(getattr(result, "additional_kwargs", {}).keys()),
             )
-            # Respaldo determinista con la evidencia recuperada para nunca entregar
-            # una burbuja vacía al ciudadano si el modelo agota tokens en razonamiento.
-            extracts = "\n\n".join(
-                f"Fuente ({c.source}):\n{c.content[:900]}"
-                for c in context.chunks[:2]
+            raise RuntimeError("RAG_MODEL devolvió contenido vacío.")
+
+        ungrounded = detect_ungrounded_artifacts(cleaned, context.chunks)
+        if ungrounded:
+            LOGGER.warning(
+                "Artefactos no respaldados detectados en salida RAG: %s",
+                ungrounded,
             )
-            return clean_chat_output(
-                f"Información encontrada en la documentación oficial:\n\n{extracts}"
-            )
+            cleaned = _strip_ungrounded_artifacts(cleaned, ungrounded)
+
         return cleaned

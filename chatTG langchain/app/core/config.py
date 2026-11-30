@@ -96,16 +96,61 @@ class Settings(BaseSettings):
         ge=0.0,
         description="Umbral mínimo de relevancia léxica (ts_rank_cd) para candidatos dispersos.",
     )
+    tramite_boost_weight: float = Field(
+        default=0.015,
+        ge=0.0,
+        le=0.1,
+        description="Bono suave sobre rrf_score para desempatar a favor del trámite clasificado.",
+    )
     retrieval_limit: int = Field(
-        default=6,
+        default=4,
         ge=1,
         le=6,
         description="Máximo de fragmentos recuperados por consulta (Top-K, Fase 1).",
     )
     max_rag_input_tokens: int = Field(
-        default=3800,
+        default=3400,
         ge=500,
         description="Presupuesto máximo de tokens de entrada para el modelo RAG.",
+    )
+    llm_timeout_seconds: float = Field(
+        default=180.0,
+        ge=5.0,
+        description="Tiempo máximo de espera (segundos) para llamadas a modelos LLM.",
+    )
+    ollama_timeout_seconds: float = Field(
+        default=180.0,
+        ge=5.0,
+        description="Timeout HTTP (segundos) para peticiones a Ollama local.",
+    )
+    ollama_base_url: str = Field(
+        default="http://localhost:11434",
+        description="URL base del servidor local de Ollama.",
+    )
+    ollama_num_ctx: int = Field(
+        default=4096,
+        ge=2048,
+        description="Ventana de contexto (num_ctx) para modelos Ollama.",
+    )
+    ollama_keep_alive: str = Field(
+        default="15m",
+        description="Tiempo que Ollama mantiene cargado el modelo en memoria.",
+    )
+    rag_temperature: float = Field(
+        default=0.0,
+        ge=0.0,
+        le=1.0,
+        description="Temperatura de generación RAG (0.0 recomendado para cero alucinación).",
+    )
+    fast_model_max_tokens: int = Field(
+        default=256,
+        ge=64,
+        description="Límite máximo de tokens generados por FAST_MODEL (JSON compacto).",
+    )
+    rag_max_tokens: int = Field(
+        default=600,
+        ge=100,
+        description="Límite máximo de tokens generados por respuesta RAG.",
     )
 
     # ── Memoria de sesión ──────────────────────────────────────────────────────
@@ -119,6 +164,10 @@ class Settings(BaseSettings):
         default=30,
         ge=1,
         description="Días de vigencia de las sesiones (control TTL — Ley 1581).",
+    )
+    enable_async_summary: bool = Field(
+        default=False,
+        description="Habilita el resumen asíncrono en segundo plano al finalizar cada turno.",
     )
 
     # ── Dominio de tránsito ────────────────────────────────────────────────────

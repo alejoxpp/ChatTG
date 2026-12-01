@@ -41,16 +41,15 @@ def test_query_classification_response_style_schema() -> None:
 def test_rag_prompt_removes_duplicate_two_section_template() -> None:
     """Verifica que el prompt de RAG_MODEL prohíbe dividir en dos listas repetitivas."""
     template = langchain_rag._RAG_SYSTEM_TEMPLATE
-    assert "NUNCA dividas la respuesta en dos listas que repitan los mismos puntos" in template
-    assert "no separes 'Qué debe presentar' de 'Validaciones en el sistema'" in template
-    assert "respóndela en la primera oración citando el artículo exacto" in template
+    assert "no separes 'Qué debe presentar' de 'Validaciones en el sistema'" in template or "nunca separes 'Qué debe presentar' de 'Validaciones en el sistema'" in template
+    assert "Usa ÚNICAMENTE el artículo o numeral" in template
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("style", "expected_fragment"),
     [
-        ("direct_answer", "Responde primero de forma directa"),
+        ("direct_answer", "Responde primero la pregunta exacta"),
         ("tariff_only", "valor exacto en COP"),
         ("requirements_guide", "UNA sola lista unificada de máximo 5 viñetas"),
         ("follow_up", "Continúa directamente sobre el turno anterior"),

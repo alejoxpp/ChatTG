@@ -39,7 +39,7 @@ _JURISDICTION_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
 )
 
 _PRICE_INTENT_PATTERN = re.compile(
-    r"\b(cuanto\s+(cuesta|vale|pago|debo\s+pagar)"
+    r"\b(cuanto\s+(cuesta|vale|sale|pago|debo\s+pagar)"
     r"|cual\s+es\s+el\s+(valor|costo)"
     r"|valor(\s+del\s+tramite)?|costo(\s+del)?|tarifas?|precio)\b"
 )

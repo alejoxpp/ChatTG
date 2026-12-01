@@ -353,6 +353,32 @@ HYBRID_SEARCH_SQL = text(
                        WHEN f.lexical_score >= 0.50 THEN 0.012
                        ELSE 0.0
                      END
+                   + CASE
+                       WHEN CAST(:sub_intent AS text) = 'sucesion'
+                            AND s.metadata ->> 'articulo' IN ('5.3.2.7', '5.3.2.8')
+                       THEN 0.020
+                       WHEN CAST(:sub_intent AS text) = 'sucesion'
+                            AND s.metadata ->> 'articulo' IN ('5.3.2.2', '5.3.2.5', '5.3.2.12')
+                       THEN -0.025
+                       WHEN CAST(:sub_intent AS text) = 'combustible'
+                            AND s.metadata ->> 'articulo' = '5.3.7.1'
+                            AND (
+                                s.metadata ->> 'sub_tramite' = 'combustible'
+                                OR s.contenido_markdown ILIKE '%gas natural%'
+                                OR s.contenido_markdown ILIKE '%gasnatural%'
+                            )
+                       THEN 0.030
+                       WHEN CAST(:sub_intent AS text) = 'combustible'
+                            AND s.metadata ->> 'articulo' = '5.3.7.1'
+                            AND s.metadata ->> 'sub_tramite' IN (
+                                'carroceria', 'motor', 'color', 'blindaje', 'regrabacion'
+                            )
+                       THEN -0.025
+                       WHEN CAST(:sub_intent AS text) = 'levantamiento'
+                            AND s.metadata ->> 'articulo' = '5.3.13.1'
+                       THEN 0.020
+                       ELSE 0.0
+                     END
                ) AS final_score
         FROM fused AS f
         JOIN scoped AS s ON s.chunk_id = f.chunk_id
@@ -378,6 +404,18 @@ HYBRID_SEARCH_SQL = text(
                 ELSE 1
             END,
             CASE
+                WHEN CAST(:tramite AS text) = 'traspaso'
+                     AND s.contenido_markdown ILIKE '%Traspaso%' THEN 0
+                WHEN CAST(:tramite AS text) = 'traslado_radicado'
+                     AND s.contenido_markdown ILIKE '%Traslado%' THEN 0
+                WHEN CAST(:tramite AS text) = 'cambio_caracteristicas'
+                     AND (s.contenido_markdown ILIKE '%Combustible%'
+                          OR s.contenido_markdown ILIKE '%Cambio%') THEN 0
+                WHEN CAST(:tramite AS text) = 'duplicado'
+                     AND s.contenido_markdown ILIKE '%Duplicado%' THEN 0
+                ELSE 1
+            END,
+            CASE
                 WHEN CAST(:vehicle_class AS text) IS NOT NULL
                      AND (
                          s.metadata ->> 'clase_vehiculo' = CAST(:vehicle_class AS text)
@@ -386,7 +424,7 @@ HYBRID_SEARCH_SQL = text(
                 ELSE 1
             END,
             s.similarity DESC
-        LIMIT 2
+        LIMIT CASE WHEN CAST(:vehicle_class AS text) IS NOT NULL THEN 1 ELSE 2 END
     ),
     combined AS (
         SELECT 0 AS priority_group, * FROM tariff_guaranteed
@@ -472,6 +510,7 @@ class PgVectorHybridRetriever:
         include_tariffs: bool = True,
         prioritize_tariffs: bool = False,
         vehicle_class: str | None = None,
+        sub_intent: str | None = None,
     ) -> list[Chunk]:
         """Ejecuta búsqueda híbrida aislada por organismo de tránsito.
 
@@ -525,6 +564,7 @@ class PgVectorHybridRetriever:
                         "tramite_boost": self._tramite_boost,
                         "is_special_traspaso": detect_special_traspaso_intent(query),
                         "special_traspaso_articles": list(SPECIAL_TRASPASO_ARTICLES),
+                        "sub_intent": sub_intent,
                     },
                 )
                 rows = result.mappings().all()

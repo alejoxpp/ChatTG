@@ -59,6 +59,7 @@ class HybridRetrieverPort(Protocol):
         include_tariffs: bool = True,
         prioritize_tariffs: bool = False,
         vehicle_class: str | None = None,
+        sub_intent: str | None = None,
     ) -> list[Chunk]:
         """Recupera fragmentos fusionados por RRF para una sede de tránsito.
 

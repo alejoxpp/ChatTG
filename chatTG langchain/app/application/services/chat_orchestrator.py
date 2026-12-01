@@ -28,6 +28,11 @@ from app.domain.schemas.chat import (
     ChatResponse,
     normalize_vehicle_class_value,
 )
+from app.domain.services.intent_heuristics import (
+    detect_tramite_deterministic,
+    detect_user_sentiment_tone,
+    is_short_vehicle_followup,
+)
 from app.domain.services.jurisdiction_guard import (
     detect_external_jurisdictions,
     detect_vehicle_class_deterministic,
@@ -276,23 +281,56 @@ class ChatOrchestratorService:
                 request, safe_message, fallback_msg, "fallback", []
             )
 
-        effective_tramite = classification.tramite or (
-            None if classification.topic_changed else memory.extracted_slots.get("tramite")
-        )
+        det_tramite, det_sub_intent = detect_tramite_deterministic(llm_safe_message)
+        short_followup = bool(
+            memory.extracted_slots.get("tramite")
+        ) and is_short_vehicle_followup(llm_safe_message)
         deterministic_vehicle = detect_vehicle_class_deterministic(llm_safe_message)
-        effective_tipo_vehiculo = (
-            classification.tipo_vehiculo
-            or normalize_vehicle_class_value(classification.slots.get("tipo_vehiculo"))
-            or deterministic_vehicle
-            or (
-                None
-                if classification.topic_changed
-                else normalize_vehicle_class_value(memory.extracted_slots.get("tipo_vehiculo"))
+
+        if short_followup:
+            effective_topic_changed = False
+            effective_tramite: str | None = str(memory.extracted_slots["tramite"])
+            effective_asks_for_price = bool(
+                memory.extracted_slots.get("asks_for_price", True)
             )
-        )
+            effective_asks_for_requirements = False
+            effective_tipo_vehiculo = deterministic_vehicle
+            effective_response_style = "follow_up"
+        else:
+            effective_topic_changed = bool(classification.topic_changed)
+            if det_tramite and (
+                classification.tramite in (None, "general_runt")
+                or (det_tramite == "traspaso" and det_sub_intent == "sucesion")
+            ):
+                effective_tramite = det_tramite
+            else:
+                effective_tramite = classification.tramite or (
+                    None
+                    if effective_topic_changed
+                    else memory.extracted_slots.get("tramite")
+                )
+            effective_asks_for_requirements = classification.asks_for_requirements
+            effective_tipo_vehiculo = (
+                classification.tipo_vehiculo
+                or normalize_vehicle_class_value(classification.slots.get("tipo_vehiculo"))
+                or deterministic_vehicle
+                or (
+                    None
+                    if effective_topic_changed
+                    else normalize_vehicle_class_value(
+                        memory.extracted_slots.get("tipo_vehiculo")
+                    )
+                )
+            )
+            effective_response_style = (
+                "requirements_and_tariff"
+                if (effective_asks_for_price and effective_asks_for_requirements)
+                else classification.response_style
+            )
+
         t04_needs_vehicle_clarification = (
             effective_asks_for_price
-            and classification.asks_for_requirements
+            and effective_asks_for_requirements
             and effective_tramite in CLASS_DEPENDENT_TARIFF_TRAMITES
             and effective_tipo_vehiculo is None
         )
@@ -300,7 +338,7 @@ class ChatOrchestratorService:
         # Cortocircuito M-01 Turno 1: pregunta solo costo sin clase vehicular.
         if (
             effective_asks_for_price
-            and not classification.asks_for_requirements
+            and not effective_asks_for_requirements
             and effective_tramite in CLASS_DEPENDENT_TARIFF_TRAMITES
             and effective_tipo_vehiculo is None
         ):
@@ -314,7 +352,10 @@ class ChatOrchestratorService:
             await self._memory.update_slots(
                 session_id,
                 request.tenant_id,
-                {"tramite": effective_tramite},
+                {
+                    "tramite": effective_tramite,
+                    "asks_for_price": effective_asks_for_price,
+                },
             )
             return await self._finish(
                 request,
@@ -324,7 +365,11 @@ class ChatOrchestratorService:
                 [],
             )
 
-        if classification.needs_clarification and not t04_needs_vehicle_clarification:
+        if (
+            not short_followup
+            and classification.needs_clarification
+            and not t04_needs_vehicle_clarification
+        ):
             LOGGER.info(
                 "Etapa chat tenant=%s t_classify_ms=%.1f tramite=%s status=needs_clarification",
                 request.tenant_id,
@@ -340,15 +385,28 @@ class ChatOrchestratorService:
                 request, safe_message, answer, "needs_clarification", []
             )
 
-        query = strip_pii_tags_for_llm(
-            self._sanitizer.sanitize(classification.rewritten_query or llm_safe_message)
-        )
-        if (
-            effective_tramite
-            and effective_tramite not in query.lower()
-            and effective_tipo_vehiculo is not None
-        ):
-            query = f"{effective_tramite} {effective_tipo_vehiculo} {query}".strip()
+        if short_followup:
+            tramite_label = (effective_tramite or "").replace("_", " ")
+            query = (
+                f"valor tarifa {tramite_label} para {llm_safe_message} "
+                f"{effective_tipo_vehiculo or ''} en {request.tenant_id}"
+            ).strip()
+        else:
+            query = strip_pii_tags_for_llm(
+                self._sanitizer.sanitize(classification.rewritten_query or llm_safe_message)
+            )
+            if det_sub_intent == "sucesion" and "5.3.2.8" not in query:
+                query = f"{query} traspaso por sucesión artículo 5.3.2.8".strip()
+            elif det_sub_intent == "combustible" and "5.3.7.1" not in query:
+                query = f"{query} cambio de combustible gas natural artículo 5.3.7.1".strip()
+            elif det_sub_intent == "levantamiento" and "5.3.13" not in query:
+                query = f"{query} levantamiento de prenda gravamen artículo 5.3.13.1".strip()
+            elif (
+                effective_tramite
+                and effective_tramite not in query.lower()
+                and effective_tipo_vehiculo is not None
+            ):
+                query = f"{effective_tramite} {effective_tipo_vehiculo} {query}".strip()
 
         if merged_jurisdictions and not has_active_tenant_mention:
             include_tariffs = False
@@ -356,7 +414,7 @@ class ChatOrchestratorService:
             include_tariffs = effective_asks_for_price or bool(
                 effective_tipo_vehiculo
                 and effective_tramite in CLASS_DEPENDENT_TARIFF_TRAMITES
-                and not classification.topic_changed
+                and not effective_topic_changed
                 and memory.turns
             )
 
@@ -365,14 +423,19 @@ class ChatOrchestratorService:
         chunks: list[Chunk] = []
         retrieval_source = "pgvector"
         try:
+            retrieve_kwargs: dict[str, Any] = {
+                "include_tariffs": include_tariffs,
+                "prioritize_tariffs": include_tariffs,
+                "vehicle_class": effective_tipo_vehiculo,
+            }
+            if det_sub_intent is not None:
+                retrieve_kwargs["sub_intent"] = det_sub_intent
             chunks = await self._retriever.retrieve(
                 request.tenant_id,
                 query,
                 effective_tramite,
                 self._retrieval_limit,
-                include_tariffs=include_tariffs,
-                prioritize_tariffs=include_tariffs,
-                vehicle_class=effective_tipo_vehiculo,
+                **retrieve_kwargs,
             )
         except Exception:
             LOGGER.exception(
@@ -411,10 +474,15 @@ class ChatOrchestratorService:
         grounded = await self._reranker.rerank(query, chunks, self._retrieval_limit)
 
         # Si el tema cambió, descartar slots/historial/resumen previos (session bleed).
-        active_slots = dict(classification.slots)
-        if not classification.topic_changed:
+        active_slots: dict[str, Any] = dict(classification.slots)
+        if not effective_topic_changed:
             merged_slots = dict(memory.extracted_slots)
             merged_slots.update(classification.slots)
+            if effective_tramite:
+                merged_slots["tramite"] = effective_tramite
+            if effective_tipo_vehiculo:
+                merged_slots["tipo_vehiculo"] = effective_tipo_vehiculo
+            merged_slots["asks_for_price"] = effective_asks_for_price
             active_slots = merged_slots
 
         await self._memory.update_slots(session_id, request.tenant_id, active_slots)
@@ -427,33 +495,37 @@ class ChatOrchestratorService:
                 request.tenant_id,
                 t_classify_ms,
                 t_retrieve_ms,
-                classification.tramite,
+                effective_tramite,
                 len(chunks),
             )
             return await self._finish(
                 request, safe_message, voice.no_evidence_msg, "fallback"
             )
 
-        active_turns = [] if classification.topic_changed else memory.turns
-        active_summary = "" if classification.topic_changed else memory.summary
+        active_turns = [] if effective_topic_changed else memory.turns
+        active_summary = "" if effective_topic_changed else memory.summary
         signals = detect_conversational_signals(
             message=llm_safe_message,
             asks_for_price=effective_asks_for_price,
-            asks_for_requirements=classification.asks_for_requirements,
+            asks_for_requirements=effective_asks_for_requirements,
             has_prior_turns=bool(active_turns),
-            topic_changed=classification.topic_changed,
+            topic_changed=effective_topic_changed,
         )
+        context_slots: dict[str, str | None] = {
+            k: (None if v is None else str(v)) for k, v in active_slots.items()
+        }
         context = AnswerContext(
             query=query,
             tenant_id=request.tenant_id,
             channel=request.channel,
-            slots=active_slots,
+            slots=context_slots,
             chunks=grounded,
             turns=active_turns,
             summary=active_summary,
             style_hint=signals.style_hint,
             asks_for_price=effective_asks_for_price,
-            response_style=classification.response_style,
+            response_style=effective_response_style,
+            sentiment_tone=detect_user_sentiment_tone(llm_safe_message),
         )
         t0_generate = time.perf_counter()
         try:

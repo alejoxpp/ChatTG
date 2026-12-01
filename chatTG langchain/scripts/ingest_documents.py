@@ -659,6 +659,103 @@ def parse_processed_tarifas_md(
     return items
 
 
+_ART_5371_SECTIONS: tuple[tuple[str, str, re.Pattern[str]], ...] = (
+    (
+        "carroceria",
+        "Cambio de carrocería y documentos iniciales",
+        re.compile(r"(?=1\.Presentacion|2\.|verificaralaexistenciadelafacturaelectronicadecompra)", re.IGNORECASE),
+    ),
+    (
+        "combustible",
+        "Cambio de combustible (gas natural vehicular / GNV)",
+        re.compile(r"3\.Cuandocorresponda", re.IGNORECASE),
+    ),
+    (
+        "motor",
+        "Cambio de motor",
+        re.compile(r"(?=verificaralafacturaelectronicadeventa|4\.)", re.IGNORECASE),
+    ),
+    (
+        "color",
+        "Cambio de color",
+        re.compile(r"5\.Cuandocorresponda", re.IGNORECASE),
+    ),
+    (
+        "blindaje",
+        "Blindaje o desmonte de blindaje",
+        re.compile(r"6\.Cuandocorresponda", re.IGNORECASE),
+    ),
+    (
+        "regrabacion",
+        "Regrabación de motor, serial, chasis o VIN",
+        re.compile(r"7\.Cuando\s+corresponda", re.IGNORECASE),
+    ),
+)
+
+
+def _clean_ocr_5226(text: str) -> str:
+    """Corrige errores OCR numéricos de vigencias por edad en Artículo 5.2.2.6."""
+    fixed = re.sub(r"\(6o\)", "(60)", text)
+    fixed = re.sub(r"[（(]1o\)", "(10)", fixed)
+    fixed = re.sub(r"\(8o\)", "(80)", fixed)
+    fixed = re.sub(r"\banios\b", "años", fixed)
+    fixed = re.sub(r"(?<=\))anos\b", " años", fixed)
+    fixed = re.sub(r"(?<=\))ano\b", " año", fixed)
+    return fixed
+
+
+def split_article_5_3_7_1(
+    body: str, base_meta: dict[str, str | int | None]
+) -> list[tuple[ChunkType, str, dict[str, str | int | None]]]:
+    """Sub-divide el Artículo 5.3.7.1 por subtrámite para evitar contaminación en RAG."""
+    # Limpiar cabecera existente para reconstruirla por subtrámite
+    clean_body = re.sub(r"^\[Norma:[^\]]+\]\s*", "", body).strip()
+    common_match = re.search(r"8\.ElOrganismo|10\.\s*Validacion", clean_body)
+    common_tail = clean_body[common_match.start() :].strip() if common_match else ""
+    main_part = clean_body[: common_match.start()].strip() if common_match else clean_body
+
+    # Localizar offsets de cada bloque temático dentro de main_part
+    anchors: list[tuple[int, str, str]] = []
+    markers: tuple[tuple[str, str, str], ...] = (
+        ("carroceria", "Cambio de carrocería y solicitud general", "1.Presentacion"),
+        ("combustible", "Cambio de combustible (gas natural vehicular / GNV)", "3.Cuandocorresponda"),
+        ("motor", "Cambio de motor", "verificaralafacturaelectronicadeventa"),
+        ("color", "Cambio de color", "5.Cuandocorresponda"),
+        ("blindaje", "Blindaje o desmonte de blindaje", "6.Cuandocorresponda"),
+        ("regrabacion", "Regrabación de motor, serial, chasis o VIN", "7.Cuando corresponda"),
+    )
+    for sub_key, label, marker in markers:
+        idx = main_part.find(marker)
+        if idx != -1:
+            anchors.append((idx, sub_key, label))
+
+    if len(anchors) < 2:
+        return [("texto_legal", body, base_meta)]
+
+    anchors.sort(key=lambda item: item[0])
+    results: list[tuple[ChunkType, str, dict[str, str | int | None]]] = []
+    for i, (start_idx, sub_key, label) in enumerate(anchors):
+        end_idx = anchors[i + 1][0] if i + 1 < len(anchors) else len(main_part)
+        segment = main_part[start_idx:end_idx].strip()
+        if not segment:
+            continue
+        header = (
+            "[Norma: Resolución 20233040017145 de 2023 (modifica Res. 20223040045295) | "
+            "Alcance: Nacional | Sección: Sección 7 — Cambio de Características | "
+            f"Artículo: Artículo 5.3.7.1 | Trámite: cambio_caracteristicas | "
+            f"Subtrámite: {label}]"
+        )
+        # Anexar validaciones comunes (SOAT, SIMIT, pago) a los subtrámites principales
+        if common_tail and sub_key in ("combustible", "color", "motor", "carroceria"):
+            chunk_text = f"{header}\n\n{segment}\n\n{common_tail}"
+        else:
+            chunk_text = f"{header}\n\n{segment}"
+        sub_meta = dict(base_meta)
+        sub_meta["sub_tramite"] = sub_key
+        results.append(("texto_legal", chunk_text, sub_meta))
+    return results
+
+
 def parse_processed_resolucion_md(
     md_path: Path, vigencia: int, embedding_model: str
 ) -> list[tuple[ChunkType, str, dict[str, str | int | None]]]:
@@ -678,6 +775,8 @@ def parse_processed_resolucion_md(
         articulo = header_match.group(1).strip()
         tramite_key = header_match.group(2).strip()
         body = header_match.group(3).strip()
+        if articulo == "5.2.2.6":
+            body = _clean_ocr_5226(body)
         meta: dict[str, str | int | None] = {
             "doc_fuente": "Resolución 20233040017145 de 2023",
             "tenant_id": "nacional",
@@ -686,7 +785,10 @@ def parse_processed_resolucion_md(
             "tramite": tramite_key,
             "embedding_model": embedding_model,
         }
-        items.append(("texto_legal", body, meta))
+        if articulo == "5.3.7.1":
+            items.extend(split_article_5_3_7_1(body, meta))
+        else:
+            items.append(("texto_legal", body, meta))
     return items
 
 

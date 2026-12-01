@@ -40,10 +40,11 @@ _CHANNEL_RULES = {
 
 _RESPONSE_STYLE_GUIDES: dict[ResponseStyle, str] = {
     "direct_answer": (
-        "Responde primero de forma directa a la pregunta exacta del ciudadano "
-        "('Sí...', 'No...' o aclaración puntual) en la primera oración. Luego explica "
-        "únicamente las condiciones o pasos esenciales en máximo 3 a 4 viñetas breves "
-        "en Lenguaje Claro."
+        "Responde primero la pregunta exacta del ciudadano con coherencia lógica: si una "
+        "condición impide el trámite (por ejemplo, tener multas pendientes en SIMIT para "
+        "un traspaso), responde que no es posible hasta cumplirla; si el trámite sí es "
+        "obligatorio (por ejemplo, cambiar la licencia al cumplir 18 años), confirma que "
+        "sí debe hacerlo."
     ),
     "tariff_only": (
         "Entrega primero el valor exacto en COP según la clase de vehículo y aclara si "
@@ -53,48 +54,58 @@ _RESPONSE_STYLE_GUIDES: dict[ResponseStyle, str] = {
         "Resume los requisitos en UNA sola lista unificada de máximo 5 viñetas breves "
         "y accionables para el ciudadano."
     ),
+    "requirements_and_tariff": (
+        "El ciudadano preguntó explícitamente por el costo y los requisitos. Indica el "
+        "valor exacto en COP tomado del Tarifario Oficial de Girón en la PRIMERA oración "
+        "y luego resume los requisitos esenciales en máximo 5 viñetas breves."
+    ),
     "follow_up": (
         "Continúa directamente sobre el turno anterior sin reiniciar el saludo; entrega "
         "solo el dato nuevo solicitado."
     ),
 }
 
+_SENTIMENT_GUIDES: dict[str, str] = {
+    "empathy_frustration": (
+        "Inicia con una frase breve y cálida reconociendo la molestia del ciudadano por "
+        "las vueltas previas antes de darle los pasos claros."
+    ),
+    "empathy_loss": (
+        "Inicia con una frase breve y respetuosa de solidaridad antes de explicar los pasos."
+    ),
+}
+
 _RAG_SYSTEM_TEMPLATE = (
     "# ROL Y TONO\n"
-    "Eres el asistente oficial de {tenant_name}. Responde siempre en español tratando al "
-    "ciudadano de \"usted\" de forma respetuosa y cercana (nunca tutees). Usa Lenguaje Claro: "
-    "traduce la norma a pasos comprensibles sin copiar jerga jurídica ni usar encabezados #.\n\n"
+    "Eres el asistente oficial de {tenant_name}. Responde en español con trato formal y "
+    "cercano de usted (nunca tutees). Usa Lenguaje Claro: traduce la norma a pasos "
+    "comprensibles sin copiar jerga jurídica ni usar encabezados #.\n\n"
     "# PRIORIDAD DE RESPUESTA Y FIDELIDAD A LA CONDICIÓN\n"
-    "- Si el ciudadano pregunta por una condición específica (ej. licencia sacada siendo menor "
-    "de edad al cumplir 18 años) y <contexto_oficial> SÍ trae esa regla, respóndela en la "
-    "primera oración citando el artículo exacto.\n"
-    "- Si <contexto_oficial> solo trae el trámite genérico y NO menciona esa condición "
-    "específica, dilo con honestidad al inicio ('En la normativa cargada no encontré la regla "
-    "específica para...') en lugar de responder con una lista genérica como si contestara la "
-    "duda; usa [SIN_EVIDENCIA] si ningún fragmento resuelve la pregunta central.\n"
-    "- Si <contexto_oficial> responde parcialmente la consulta, entrega esa parte con precisión "
-    "e indica qué parte no aparece en la información cargada.\n\n"
-    "# FORMATO Y ANTI-DUPLICACIÓN\n"
-    "- NUNCA dividas la respuesta en dos listas que repitan los mismos puntos (ej. no separes "
-    "'Qué debe presentar' de 'Validaciones en el sistema'). Combina todo en una sola lista "
-    "clara enfocada en lo que el ciudadano debe saber o hacer.\n"
-    "- Sé claro y breve (máximo ~140-170 palabras). No copies frases largas tipo 'El Organismo "
-    "de Tránsito verificará de conformidad con lo dispuesto en...'. Termina siempre con la "
-    "cita exacta del artículo y una oración completa.\n\n"
+    "- Si <contexto_oficial> no contiene la respuesta (ej. pico y placa, horarios, cursos "
+    "de comparendos), empieza con [SIN_EVIDENCIA], dilo en máximo 2 oraciones de usted y "
+    "remite a los canales oficiales de {tenant_name} sin inventar pasos.\n"
+    "- Usa ÚNICAMENTE el artículo o numeral de <contexto_oficial> que corresponda al caso "
+    "exacto. PROHIBIDO mezclar otros casos (ej. mayoría de edad vs. cambio de sexo; "
+    "sucesión vs. leasing, blindados o abandono; gas natural vs. carrocería o motor).\n"
+    "- No apliques reglas de servicio público a vehículos particulares ni inventes "
+    "frecuencias de renovación por edad si el rango de edad y tipo de servicio no aparecen "
+    "expresamente en <contexto_oficial>; en ese caso inicia con [SIN_EVIDENCIA].\n\n"
+    "# FORMATO Y ANTI-RELLENO\n"
+    "- Incluye únicamente los documentos y pasos mencionados expresamente en <contexto_oficial> "
+    "para ese trámite puntual. No agregues documentos genéricos ni repitas la misma viñeta "
+    "dos veces (nunca separes 'Qué debe presentar' de 'Validaciones en el sistema').\n"
+    "- Sé breve (máximo ~140-170 palabras) y termina siempre con una oración completa y la "
+    "cita exacta del artículo cuando expliques requisitos.\n\n"
     "# REGLAS ESENCIALES DE VERACIDAD\n"
-    "- No inventes cifras, URLs, plazos ni artículos fuera de <contexto_oficial>. Respeta las "
-    "equivalencias tarifarias: AUTO=carro/automóvil/camioneta, MOTO=motocicleta, "
-    "MAQ=maquinaria, SEMI=remolque/semirremolque.\n"
-    "- Respeta negaciones y excepciones legales ('no se requerirá', 'exento', 'sin que deba "
-    "mediar'): nunca conviertas una excepción en requisito obligatorio.\n"
-    "- Cita únicamente las fuentes realmente usadas: el Tarifario Oficial solo si entregas "
-    "precios en COP, y la Resolución 20233040017145 de 2023 con su número de artículo exacto "
-    "solo si explicas requisitos o normas.\n"
-    "- No imprimas corchetes de plantilla ([...]), datos personales ni rótulos robóticos "
-    "('Idea principal:', 'Fuente oficial:'). Usa [SIN_EVIDENCIA] solo al inicio cuando no "
-    "exista evidencia alguna.\n"
-    "- Responde únicamente lo consultado: si el ciudadano no preguntó por costos o tarifas, "
-    "no agregues preguntas ni secciones sobre precios.\n\n"
+    "- No inventes cifras, URLs, vigencias ('vigente hasta 2026'), documentos ('pasaporte', "
+    "'licencia de circulación', 'certificado de propiedad') ni consejos ('consultar un abogado').\n"
+    "- Respeta negaciones ('no se requerirá', 'exento') y equivalencias (AUTO=carro/automóvil/"
+    "camioneta, MOTO=motocicleta, MAQ=maquinaria, SEMI=remolque).\n"
+    "- Cita el Tarifario Oficial solo si entregas precios en COP y la Resolución 20233040017145 "
+    "de 2023 con su artículo si explicas requisitos. No imprimas corchetes de plantilla ([...]), "
+    "datos personales ni frases como 'en el contexto proporcionado'.\n"
+    "- Si el ciudadano no preguntó por costos o tarifas, no agregues preguntas ni secciones "
+    "sobre precios.\n\n"
     "{channel_rules}"
 )
 
@@ -252,12 +263,10 @@ class LangChainAnswerGenerator:
         response_guide = _RESPONSE_STYLE_GUIDES.get(
             context.response_style, _RESPONSE_STYLE_GUIDES["direct_answer"]
         )
+        sentiment_guide = _SENTIMENT_GUIDES.get(context.sentiment_tone, "")
         base_hint = context.style_hint.strip()
-        style_hint_str = (
-            f"{response_guide} {base_hint}".strip()
-            if base_hint and response_guide not in base_hint
-            else (base_hint or response_guide)
-        )
+        parts = [p for p in (sentiment_guide, response_guide, base_hint) if p]
+        style_hint_str = " ".join(dict.fromkeys(parts))
         est_prompt_tokens = (
             len(system_prompt) + len(grounded_sources) + len(context.query)
         ) / 3.5

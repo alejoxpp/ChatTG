@@ -54,6 +54,7 @@ ResponseStyle = Literal[
     "direct_answer",
     "tariff_only",
     "requirements_guide",
+    "requirements_and_tariff",
     "follow_up",
 ]
 
@@ -272,3 +273,4 @@ class AnswerContext(BaseModel):
     style_hint: str = ""
     asks_for_price: bool = False
     response_style: ResponseStyle = "direct_answer"
+    sentiment_tone: Literal["neutral", "empathy_loss", "empathy_frustration"] = "neutral"

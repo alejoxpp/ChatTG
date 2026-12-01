@@ -72,17 +72,19 @@ _SIN_EVIDENCIA_ANYWHERE_PATTERN = re.compile(
     re.IGNORECASE,
 )
 _FALLBACK_OPENING_PATTERN = re.compile(
-    r"^\s*(?:lo\s+siento(?:,\s*pero)?\s+)?"
-    r"(?:no\s+encontr[eé]\s+(?:la\s+)?informaci[oó]n\s+oficial"
-    r"|no\s+cuento\s+con\s+(?:la\s+)?informaci[oó]n\s+oficial"
-    r"|no\s+tengo\s+(?:la\s+)?informaci[oó]n\s+(?:cargada|oficial)"
+    r"(?:lo\s+siento(?:,\s*pero)?\s+)?"
+    r"(?:no\s+puedo\s+(?:proporcionar|confirmar|dar)\s+informaci[oó]n"
+    r"|no\s+tengo\s+(?:la\s+)?informaci[oó]n(?:\s+\w+){0,3}\s+(?:sobre|de|para|acerca|oficial|cargada)"
+    r"|no\s+tengo\s+acceso\s+a\s+informaci[oó]n"
+    r"|no\s+(?:encontr[eé]|cuento\s+con)\s+informaci[oó]n"
+    r"|no\s+se\s+proporciona\s+una\s+fuente\s+espec[ií]fica"
     r"|en\s+este\s+momento\s+no\s+fue\s+posible\s+redactar)",
     re.IGNORECASE,
 )
 
 
 _EVIDENCE_GUARD_PATTERN = re.compile(
-    r"(\$\s*\d[\d.,]*|art[ií]culo\s+\d+(?:\.\d+)*)",
+    r"(\$\s*\d{1,3}(?:\.\d{3})+|Resoluci[oó]n\s+20233040017145|Art[ií]culo\s+5\.)",
     re.IGNORECASE,
 )
 
@@ -106,28 +108,93 @@ def extract_fallback_signal(text: str) -> tuple[str, bool]:
         return cleaned, True
     if _EVIDENCE_GUARD_PATTERN.search(cleaned):
         return cleaned, False
-    is_fallback = bool(_FALLBACK_OPENING_PATTERN.search(cleaned))
+    head = cleaned[:220]
+    is_fallback = bool(
+        _FALLBACK_OPENING_PATTERN.search(head)
+        or re.search(
+            r"no\s+se\s+proporciona\s+una\s+fuente\s+espec[ií]fica",
+            cleaned,
+            re.IGNORECASE,
+        )
+    )
     return cleaned, is_fallback
 
 
 _ORTHOGRAPHY_FIXES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bpaz\s+y\s+salvopor\b", re.IGNORECASE), "paz y salvo por"),
+    (
+        re.compile(r"\bno\s+est[eé]\s+salvado\s+por\s+concepto\s+de\s+multas\b", re.IGNORECASE),
+        "esté a paz y salvo por concepto de multas",
+    ),
     (re.compile(r"\bpaz\s+y\s+salv(?:io|o|ó)\b", re.IGNORECASE), "paz y salvo"),
     (re.compile(r"\bFirmada\s+del\s+formato\b", re.IGNORECASE), "Firma del formato"),
     (re.compile(r"\bformato\s+unico\b", re.IGNORECASE), "Formato Único"),
+    (
+        re.compile(r"\ben\s+el\s+contexto\s+proporcionado\b", re.IGNORECASE),
+        "en la información oficial cargada",
+    ),
+    (re.compile(r"\bimagen\s+de\s+las\s+impresiones\b", re.IGNORECASE), "imagen de las improntas"),
+    (re.compile(r"\badherir\s+las\s+impresiones\b", re.IGNORECASE), "adherir las improntas"),
+    (re.compile(r"\bimpresionas\b", re.IGNORECASE), "improntas"),
+    (
+        re.compile(r"\bcertificado\s+individual\s+de\s+duana\b", re.IGNORECASE),
+        "certificado individual de aduana",
+    ),
+    (
+        re.compile(r"\bjuicios\s+realizados\s+que\s+acrediten\b", re.IGNORECASE),
+        "juzgamientos realizados que acrediten",
+    ),
     (re.compile(r"\bNecesitas\b"), "Necesita"),
     (re.compile(r"\bnecesitas\b"), "necesita"),
+    (re.compile(r"\bNecesitar[aá]s\b"), "Necesitará"),
+    (re.compile(r"\bnecesitar[aá]s\b"), "necesitará"),
+    (re.compile(r"\bPuedes\b"), "Puede"),
+    (re.compile(r"\bpuedes\b"), "puede"),
+    (re.compile(r"\bTienes\b"), "Tiene"),
+    (re.compile(r"\btienes\b"), "tiene"),
+    (re.compile(r"\bDeseas\b"), "Desea"),
+    (re.compile(r"\bdeseas\b"), "desea"),
+    (re.compile(r"\bTengas\b"), "Tenga"),
+    (re.compile(r"\btengas\b"), "tenga"),
+    (re.compile(r"\brevises\b", re.IGNORECASE), "revise"),
+    (re.compile(r"\bconsultes\b", re.IGNORECASE), "consulte"),
+    (re.compile(r"\best[aá]s\s+(?:inscrito|escrito)\b", re.IGNORECASE), "está inscrito"),
+    (re.compile(r"\best[aá]s\s+a\s+paz\s+y\s+salvo\b", re.IGNORECASE), "está a paz y salvo"),
+    (re.compile(r"\bhayas\s+realizado\b", re.IGNORECASE), "haya realizado"),
+    (re.compile(r"\bhayas\s+cumplido\b", re.IGNORECASE), "haya cumplido"),
+    (re.compile(r"\bcumpliste\b", re.IGNORECASE), "cumplió"),
+    (re.compile(r"\bte\s+otorgar[aá]\b", re.IGNORECASE), "le otorgará"),
+    (re.compile(r"\bte\s+sugiero\b", re.IGNORECASE), "le sugiero"),
     (re.compile(r"\bte\s+recomiendo\b", re.IGNORECASE), "le recomiendo"),
     (re.compile(r"\bte\s+ayudo\b", re.IGNORECASE), "le ayudo"),
+    (
+        re.compile(
+            r"\bimpresoras\b(?=.{0,60}(?:guarismos|motor|serie|chasis|vin|placa|veh[ií]culo|qr))",
+            re.IGNORECASE,
+        ),
+        "improntas",
+    ),
+    (re.compile(r"\blicencia\s+de\s+tr[aá]fico\b", re.IGNORECASE), "licencia de tránsito"),
     (re.compile(r"\bpuedo\s+proporcionarte\b", re.IGNORECASE), "puedo proporcionarle"),
     (re.compile(r"\bpuedo\s+ayudarte\b", re.IGNORECASE), "puedo ayudarle"),
+    (re.compile(r"\bayudarte\b", re.IGNORECASE), "ayudarle"),
+    (re.compile(r"\bpresentarte\b", re.IGNORECASE), "presentarse"),
+    (re.compile(r"\bproporcionarte\b", re.IGNORECASE), "proporcionarle"),
     (re.compile(r"\borientarte\b", re.IGNORECASE), "orientarle"),
     (re.compile(r"\bescribe\s+tu\b", re.IGNORECASE), "escriba su"),
+    (re.compile(r"\btu\s+carro\b", re.IGNORECASE), "su carro"),
+    (re.compile(r"\btu\s+moto\b", re.IGNORECASE), "su moto"),
     (re.compile(r"\btu\s+veh[ií]culo\b", re.IGNORECASE), "su vehículo"),
     (re.compile(r"\btu\s+tr[aá]mite\b", re.IGNORECASE), "su trámite"),
     (re.compile(r"\btu\s+licencia\b", re.IGNORECASE), "su licencia"),
-    (re.compile(r"\bpara\s+que\s+puedas\b", re.IGNORECASE), "para que pueda"),
-    (re.compile(r"\btienes\s+que\b", re.IGNORECASE), "tiene que"),
+    (re.compile(r"\btu\s+nueva\s+c[eé]dula\b", re.IGNORECASE), "su nueva cédula"),
+    (re.compile(r"\btu\s+nuevo\s+documento\b", re.IGNORECASE), "su nuevo documento"),
+    (re.compile(r"\btu\s+documento\b", re.IGNORECASE), "su documento"),
+    (re.compile(r"\btu\s+nueva\s+condici[oó]n\b", re.IGNORECASE), "su nueva condición"),
+    (re.compile(r"\btu\s+situaci[oó]n\b", re.IGNORECASE), "su situación"),
+    (re.compile(r"\bRecuerda\s+que\b"), "Recuerde que"),
+    (re.compile(r"\bVerifica\s+que\b"), "Verifique que"),
+    (re.compile(r"\bPresenta\s+la\b"), "Presente la"),
     (re.compile(r"\bdebes\b", re.IGNORECASE), "debe"),
     (re.compile(r"\best[eé]s\b", re.IGNORECASE), "esté"),
     (re.compile(r"\bhas\s+([a-záéíóúñ]+(?:ado|ido|to|so|cho))\b", re.IGNORECASE), r"ha \1"),
@@ -220,6 +287,12 @@ def clean_chat_output(
     cleaned = re.sub(r"</?[a-zA-Z][^>]*>", "", cleaned)
     cleaned = re.sub(r"(?m)^\s*#{1,6}\s*", "", cleaned)
     cleaned = re.sub(r"(?m)^\s*([-*_]){3,}\s*$", "", cleaned)
+    cleaned = re.sub(r"(?im)^\s*Fuente:\s*No se proporciona.*$", "", cleaned)
+    cleaned = re.sub(
+        r"(?im)^\s*Art[ií]culo:\s*El tr[aá]mite .*Tarifario Oficial.*$",
+        "",
+        cleaned,
+    )
 
     if strip_bold:
         cleaned = re.sub(r"\*\*(.*?)\*\*", r"\1", cleaned)
@@ -238,6 +311,8 @@ def clean_chat_output(
 
     cleaned = _normalize_official_acronyms(cleaned)
     cleaned = _normalize_spanish_orthography(cleaned)
+    cleaned = re.sub(r"\*\*(usted)\*\*", r"\1", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"(?m)^debe\s+", "Debe ", cleaned)
     cleaned = re.sub(r"([.!?])([¿¡])", r"\1 \2", cleaned)
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
     cleaned, was_truncated = repair_truncated_output(cleaned)

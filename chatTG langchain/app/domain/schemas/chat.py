@@ -10,6 +10,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.domain.entities.chat import ChatTurn, Chunk
+from app.domain.models.persona import TenantPersonaConfig
 
 TramiteKey = Literal[
     "traspaso",
@@ -274,3 +275,5 @@ class AnswerContext(BaseModel):
     asks_for_price: bool = False
     response_style: ResponseStyle = "direct_answer"
     sentiment_tone: Literal["neutral", "empathy_loss", "empathy_frustration"] = "neutral"
+    persona: TenantPersonaConfig | None = None
+    style_directive: str | None = None

@@ -17,6 +17,7 @@ app/core/logging.py
 app/domain/__init__.py
 app/domain/entities/__init__.py
 app/domain/entities/chat.py
+app/domain/models/persona.py
 app/domain/ports/__init__.py
 app/domain/ports/llm_ports.py
 app/domain/ports/memory_port.py
@@ -25,6 +26,11 @@ app/domain/ports/retriever_port.py
 app/domain/ports/services.py
 app/domain/schemas/__init__.py
 app/domain/schemas/chat.py
+app/domain/services/intent_heuristics.py
+app/domain/services/jurisdiction_guard.py
+app/domain/services/persona_registry.py
+app/domain/services/prompt_injection_guard.py
+app/domain/services/voice_profile.py
 app/infrastructure/__init__.py
 app/infrastructure/ai/__init__.py
 app/infrastructure/ai/langchain_classifier.py
@@ -33,6 +39,8 @@ app/infrastructure/ai/langchain_rag.py
 app/infrastructure/ai/langchain_summarizer.py
 app/infrastructure/ai/noop_reranker.py
 app/infrastructure/ai/nvidia_factory.py
+app/infrastructure/ai/ollama_factory.py
+app/infrastructure/ai/output_formatter.py
 app/infrastructure/ai/token_guard.py
 app/infrastructure/database/__init__.py
 app/infrastructure/database/connection.py
@@ -45,3 +53,4 @@ proyecto_gn.egg-info/SOURCES.txt
 proyecto_gn.egg-info/dependency_links.txt
 proyecto_gn.egg-info/requires.txt
 proyecto_gn.egg-info/top_level.txt
+tests/test_widget_integration.py

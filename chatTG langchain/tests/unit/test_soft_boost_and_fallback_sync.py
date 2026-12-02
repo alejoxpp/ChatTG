@@ -159,7 +159,7 @@ async def test_orchestrator_sincroniza_fallback_y_sources_vacios() -> None:
     assert response.status == "fallback"
     assert response.sources == []
     assert "[SIN_EVIDENCIA]" not in response.answer
-    assert "No encontré información oficial" in response.answer
+    assert "No cuento con información oficial suficiente" in response.answer
 
 
 @pytest.mark.asyncio

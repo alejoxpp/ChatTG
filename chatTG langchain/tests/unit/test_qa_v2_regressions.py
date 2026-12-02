@@ -10,6 +10,7 @@ from app.domain.entities.chat import ChatTurn, Chunk, SessionMemory
 from app.domain.schemas.chat import AnswerContext, ChatRequest, QueryClassification
 from app.domain.services.intent_heuristics import (
     detect_tramite_deterministic,
+    detect_uncovered_followup,
     detect_user_sentiment_tone,
     is_short_vehicle_followup,
 )
@@ -173,7 +174,7 @@ async def test_mt01_short_vehicle_followup_preserves_tramite_and_price() -> None
     )
     assert resp1.status == "needs_clarification"
     assert memory.slots["tramite"] == "traslado_radicado"
-    assert memory.slots["asks_for_price"] is True
+    assert memory.slots["asks_for_price"] == "True"
 
     resp2 = await orchestrator.execute(
         ChatRequest(
@@ -277,3 +278,21 @@ def test_direct_answer_guide_prevents_contradictory_yes_openings() -> None:
     guide = langchain_rag._RESPONSE_STYLE_GUIDES["direct_answer"]
     assert "('Sí...', 'No...'" not in guide
     assert "responde que no es posible hasta cumplirla" in guide
+
+
+def test_uncovered_followup_preserves_multas_context() -> None:
+    """Seguimientos cortos tras multas mantienen el cortocircuito sin ir a RAG."""
+    last = "como puedo pagar una multa de una moto"
+    assert detect_uncovered_followup("donde puedo conseguir info", last) == "multas_comparendos"
+    assert (
+        detect_uncovered_followup("y cuanto cuesta el traspaso de una moto?", last)
+        is None
+    )
+
+
+def test_color_change_maps_deterministically_to_cambio_caracteristicas() -> None:
+    """'necesito cambiar el color de mi moto' mapea a cambio_caracteristicas/color."""
+    assert detect_tramite_deterministic("necesito cambiar el color de mi moto") == (
+        "cambio_caracteristicas",
+        "color",
+    )

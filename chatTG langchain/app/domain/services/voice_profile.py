@@ -5,8 +5,8 @@ ligera de contexto sensible, continuidad de turno y forma óptima de respuesta,
 sin agregar llamadas adicionales al modelo de lenguaje.
 """
 
-from dataclasses import dataclass
 import re
+from dataclasses import dataclass
 from typing import Literal
 
 SensitiveContext = Literal["sucesion", "hurto", "error_entidad"]

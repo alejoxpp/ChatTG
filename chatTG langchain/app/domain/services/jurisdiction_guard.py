@@ -39,9 +39,20 @@ _JURISDICTION_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
 )
 
 _PRICE_INTENT_PATTERN = re.compile(
-    r"\b(cuanto\s+(cuesta|vale|sale|pago|debo\s+pagar)"
+    r"\b("
+    r"cuanto\s+(cuesta|vale|sale|pago|debo\s+pagar)"
     r"|cual\s+es\s+el\s+(valor|costo)"
-    r"|valor(\s+del\s+tramite)?|costo(\s+del)?|tarifas?|precio)\b"
+    r"|valor(\s+del\s+tramite)?|costo(\s+del)?|tarifas?|precio|cuanto\s+sale"
+    r")\b"
+)
+
+# Exclusiones: el verbo suelto "pagar" aplicado a multas/comparendos o un
+# "acuerdo de pago" no es una consulta tarifaria sobre trámites vehiculares.
+_PRICE_INTENT_EXCLUSION_PATTERN = re.compile(
+    r"\b("
+    r"pagar\s+(?:una\s+)?(?:multa|comparendo)|pagar\s+(?:las\s+|mis\s+)?(?:multas|comparendos)|"
+    r"pago\s+de\s+(?:una\s+)?(?:multa|comparendo)|acuerdo\s+de\s+pago"
+    r")\b"
 )
 
 _VehicleRule = tuple[Literal["AUTO", "MOTO", "MAQ", "SEMI"], re.Pattern[str]]
@@ -125,14 +136,21 @@ def mentions_active_tenant(text: str, tenant_id: str) -> bool:
 def has_price_intent_keywords(text: str) -> bool:
     """Detecta palabras clave explícitas de consulta de tarifas o costos.
 
+    Excluye expresiones sobre pago de multas/comparendos ("pagar una multa",
+    "pagar comparendo", "pago de comparendos", "acuerdo de pago") para no
+    forzar una guía tarifaria en temas sin cobertura documental.
+
     Args:
         text (str): Consulta ciudadana.
 
     Returns:
         bool: ``True`` si pregunta cuánto cuesta, cuánto vale, tarifa, precio,
-            costo o valor.
+            costo o valor sobre un trámite vehicular cubierto.
     """
-    return bool(_PRICE_INTENT_PATTERN.search(_normalize_text(text)))
+    normalized = _normalize_text(text)
+    if _PRICE_INTENT_EXCLUSION_PATTERN.search(normalized):
+        return False
+    return bool(_PRICE_INTENT_PATTERN.search(normalized))
 
 
 def detect_vehicle_class_deterministic(

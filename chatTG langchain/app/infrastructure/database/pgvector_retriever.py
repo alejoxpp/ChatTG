@@ -368,11 +368,16 @@ HYBRID_SEARCH_SQL = text(
                                 OR s.contenido_markdown ILIKE '%gasnatural%'
                             )
                        THEN 0.030
-                       WHEN CAST(:sub_intent AS text) = 'combustible'
+                       WHEN CAST(:sub_intent AS text) = 'color'
                             AND s.metadata ->> 'articulo' = '5.3.7.1'
-                            AND s.metadata ->> 'sub_tramite' IN (
-                                'carroceria', 'motor', 'color', 'blindaje', 'regrabacion'
+                            AND s.metadata ->> 'sub_tramite' = 'color'
+                       THEN 0.030
+                       WHEN CAST(:sub_intent AS text) IN (
+                                'combustible', 'color', 'motor', 'carroceria', 'blindaje', 'regrabacion'
                             )
+                            AND s.metadata ->> 'articulo' = '5.3.7.1'
+                            AND s.metadata ->> 'sub_tramite' IS NOT NULL
+                            AND s.metadata ->> 'sub_tramite' <> CAST(:sub_intent AS text)
                        THEN -0.025
                        WHEN CAST(:sub_intent AS text) = 'levantamiento'
                             AND s.metadata ->> 'articulo' = '5.3.13.1'

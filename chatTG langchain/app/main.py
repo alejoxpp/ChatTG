@@ -8,8 +8,10 @@ from uuid import uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.middleware.base import RequestResponseEndpoint
+from starlette.middleware.cors import CORSMiddleware
 from starlette.responses import Response
 
 from app.api.v1.endpoints.chat import router as chat_router
@@ -41,7 +43,28 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title=settings.app_name, version="1.0.0", lifespan=lifespan)
 app.include_router(chat_router, prefix=settings.api_prefix)
 
-_STATIC_INDEX = Path(__file__).resolve().parent / "static" / "index.html"
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.middleware("http")
+async def js_charset(request: Request, call_next: RequestResponseEndpoint) -> Response:
+    """Añade charset=utf-8 a las respuestas de JavaScript estático."""
+    response = await call_next(request)
+    content_type = response.headers.get("content-type", "")
+    if content_type == "application/javascript" and "charset" not in content_type:
+        response.headers["content-type"] = "application/javascript; charset=utf-8"
+    return response
+
+_STATIC_DIR = Path(__file__).resolve().parent / "static"
+app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")
+
+_STATIC_INDEX = _STATIC_DIR / "index.html"
 
 
 @app.get("/", include_in_schema=False)

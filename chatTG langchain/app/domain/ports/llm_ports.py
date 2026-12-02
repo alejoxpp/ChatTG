@@ -57,7 +57,8 @@ class AnswerGeneratorPort(Protocol):
 
         Args:
             context (AnswerContext): Consulta, fragmentos recuperados, historial
-                y resumen de sesión.
+                y resumen de sesión. Incluye ``persona`` y ``style_directive``
+                cuando el orquestador los proporciona.
 
         Returns:
             str: Respuesta en español lista para ser sanitizada y entregada.

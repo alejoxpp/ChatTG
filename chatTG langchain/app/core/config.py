@@ -184,6 +184,17 @@ class Settings(BaseSettings):
         description="Respuesta predeterminada cuando no hay evidencia suficiente.",
     )
 
+    # ── CORS para incrustación del widget en portales externos ─────────────────
+    cors_origins: list[str] = Field(
+        default=[
+            "https://transitodegiron.com.co",
+            "https://www.transitodegiron.com.co",
+            "http://127.0.0.1:8000",
+            "http://localhost:8000",
+        ],
+        description="Orígenes permitidos por CORSMiddleware para el widget embebible.",
+    )
+
     # ── Observabilidad ─────────────────────────────────────────────────────────
     log_level: str = "INFO"
 

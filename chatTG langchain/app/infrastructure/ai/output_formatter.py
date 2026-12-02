@@ -32,6 +32,38 @@ _PLACEHOLDER_KEYWORD_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+_EMOJI_PATTERN = re.compile(
+    "["
+    "\U0001F600-\U0001F64F"  # emoticons
+    "\U0001F300-\U0001F5FF"  # misc symbols and pictographs
+    "\U0001F680-\U0001F6FF"  # transport and map
+    "\U0001F1E0-\U0001F1FF"  # regional indicators
+    "\U00002600-\U000027BF"  # misc symbols
+    "\U000024C2-\U0001F251"  # enclosed chars
+    "\U0001F900-\U0001F9FF"  # supplemental symbols
+    "\U0001FA70-\U0001FAFF"  # symbols extended-A
+    "\U00002702-\U000027B0"  # dingbats
+    "\ufe0f"  # variation selector-16
+    "]+",
+    flags=re.UNICODE,
+)
+
+
+def strip_emojis(text: str) -> str:
+    """Elimina emojis Unicode del texto sin tocar tildes, ñ, ¿, ¡, $ ni puntuación.
+
+    Args:
+        text (str): Texto que puede contener emojis.
+
+    Returns:
+        str: Texto sin emojis y con espacios sobrantes limpiados.
+    """
+    cleaned = _EMOJI_PATTERN.sub("", text)
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    cleaned = re.sub(r"\s+([.,;:])", r"\1", cleaned)
+    cleaned = re.sub(r"\n{2,}", "\n\n", cleaned)
+    return cleaned.strip()
+
 
 def strip_leaked_placeholders(text: str) -> tuple[str, bool]:
     """Elimina corchetes de plantilla filtrados por el LLM sin tocar PII válido.
@@ -82,6 +114,11 @@ _FALLBACK_OPENING_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+_FALLBACK_NO_TABLA_PATTERN = re.compile(
+    r"\bno\s+se\s+cuenta\s+con\s+(?:la\s+)?(?:tabla|informaci[oó]n)",
+    re.IGNORECASE,
+)
+
 
 _EVIDENCE_GUARD_PATTERN = re.compile(
     r"(\$\s*\d{1,3}(?:\.\d{3})+|Resoluci[oó]n\s+20233040017145|Art[ií]culo\s+5\.)",
@@ -111,6 +148,7 @@ def extract_fallback_signal(text: str) -> tuple[str, bool]:
     head = cleaned[:220]
     is_fallback = bool(
         _FALLBACK_OPENING_PATTERN.search(head)
+        or _FALLBACK_NO_TABLA_PATTERN.search(head)
         or re.search(
             r"no\s+se\s+proporciona\s+una\s+fuente\s+espec[ií]fica",
             cleaned,
@@ -195,6 +233,11 @@ _ORTHOGRAPHY_FIXES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bRecuerda\s+que\b"), "Recuerde que"),
     (re.compile(r"\bVerifica\s+que\b"), "Verifique que"),
     (re.compile(r"\bPresenta\s+la\b"), "Presente la"),
+    (re.compile(r"\bPaga\s+la\s+"), "Pague la "),
+    (re.compile(r"\bPaga\s+el\s+"), "Pague el "),
+    (re.compile(r"\bAsegúrate\b"), "Asegúrese"),
+    (re.compile(r"(?:^|[\-\*•\s])Consulta\s+"), "Consulte "),
+    (re.compile(r"(?:^|[\-\*•\s])Revisa\s+"), "Revise "),
     (re.compile(r"\bdebes\b", re.IGNORECASE), "debe"),
     (re.compile(r"\best[eé]s\b", re.IGNORECASE), "esté"),
     (re.compile(r"\bhas\s+([a-záéíóúñ]+(?:ado|ido|to|so|cho))\b", re.IGNORECASE), r"ha \1"),
@@ -264,20 +307,23 @@ def repair_truncated_output(text: str) -> tuple[str, bool]:
 
 
 def clean_chat_output(
-    text: str, strip_bold: bool = False, channel: str = "web_widget"
+    text: str, *, allow_emojis: bool = False, strip_bold: bool = False, channel: str = "web_widget"
 ) -> str:
     """Limpia sintaxis Markdown ruidosa, etiquetas HTML y siglas de la respuesta.
 
     Actúa como red de seguridad determinista para evitar que el chat muestre
     encabezados ``#``, separadores ``---``, etiquetas ``<br>`` o siglas con
-    capitalización rota como ``RuNT`` o ``simit``. En canal ``whatsapp``
-    convierte ``**texto**`` al formato nativo ``*texto*`` salvo que
-    ``strip_bold=True`` se solicite explícitamente.
+    capitalización rota como ``RuNT`` o ``simit``. Cuando ``allow_emojis`` es
+    ``False`` (por defecto) elimina todos los emojis Unicode. Cuando
+    ``strip_bold`` es ``True`` elimina las negritas ``**...**``. En canal
+    ``whatsapp`` convierte ``**texto**`` al formato nativo ``*texto*``
+    preservando las viñetas.
 
     Args:
         text (str): Respuesta cruda generada por el modelo de lenguaje.
+        allow_emojis (bool): Si es ``True``, conserva emojis en la salida.
         strip_bold (bool): Si es ``True``, elimina negritas ``**...**``.
-        channel (str): Canal destino (``web_widget`` o ``whatsapp``).
+        channel (str): Canal de destino (``web_widget`` o ``whatsapp``).
 
     Returns:
         str: Texto limpio, compacto y normalizado listo para el cliente.
@@ -300,14 +346,37 @@ def clean_chat_output(
         cleaned = re.sub(r"\*\*(.+?)\*\*", r"*\1*", cleaned)
     else:
         cleaned = re.sub(
-            r"(?<!\*)\*([^\s*\n](?:[^*\n]*?[^\s*\n])?)\*(?!\*)",
+            r"(?<!\*)\*([^\s*\n](?:[^\*\n]*?[^\s*\n])?)\*(?!\*)",
             r"**\1**",
             cleaned,
         )
 
+    if not allow_emojis:
+        cleaned = strip_emojis(cleaned)
+
     cleaned, leaked = strip_leaked_placeholders(cleaned)
     if leaked:
         LOGGER.warning("Se detectaron y limpiaron placeholders de plantilla en salida RAG.")
+
+    # Fugas internas: reemplaza referencias a mecánica interna por redacción ciudadana.
+    cleaned = re.sub(
+        r"según el contexto proporcionado",
+        "en la información oficial disponible",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(
+        r"en los documentos cargados",
+        "en la información oficial disponible",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(
+        r"en mi base de datos",
+        "en la información oficial disponible",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
 
     cleaned = _normalize_official_acronyms(cleaned)
     cleaned = _normalize_spanish_orthography(cleaned)

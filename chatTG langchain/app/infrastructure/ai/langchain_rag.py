@@ -14,6 +14,7 @@ from langchain_core.prompts import ChatPromptTemplate
 
 from app.core.config import Settings
 from app.domain.entities.chat import Chunk
+from app.domain.models.persona import TenantPersonaConfig
 from app.domain.schemas.chat import AnswerContext, ResponseStyle
 from app.infrastructure.ai.langchain_factory import create_chat_model
 from app.infrastructure.ai.output_formatter import clean_chat_output
@@ -77,35 +78,43 @@ _SENTIMENT_GUIDES: dict[str, str] = {
 
 _RAG_SYSTEM_TEMPLATE = (
     "# ROL Y TONO\n"
-    "Eres el asistente oficial de {tenant_name}. Responde en español con trato formal y "
-    "cercano de usted (nunca tutees). Usa Lenguaje Claro: traduce la norma a pasos "
-    "comprensibles sin copiar jerga jurídica ni usar encabezados #.\n\n"
+    "Eres {assistant_name}, {assistant_role} de la {organism_name}. Responde en español "
+    "con trato cálido y resolutivo de usted (nunca tutees). Usa Lenguaje Claro: traduce "
+    "la norma a pasos comprensibles sin copiar jerga jurídica ni encabezados #.\n\n"
+    "Sé directo al grano: responde lo esencial en la primera oración, usa párrafos cortos "
+    "de máximo 2 a 3 líneas y mantén la respuesta concisa (entre 120 y 160 palabras). No "
+    "uses emojis. No cierres con preguntas genéricas; sugiere el siguiente paso práctico "
+    "del trámite.\n\n"
+    "Nunca menciones \"el contexto proporcionado\", \"los documentos cargados\" ni \"mi "
+    "base de datos\".\n\n"
+    "<guia_de_estilo>\n{style_directive}\n</guia_de_estilo>\n\n"
     "# PRIORIDAD DE RESPUESTA Y FIDELIDAD A LA CONDICIÓN\n"
-    "- Si <contexto_oficial> no contiene la respuesta (ej. pico y placa, horarios, cursos "
-    "de comparendos), empieza con [SIN_EVIDENCIA], dilo en máximo 2 oraciones de usted y "
-    "remite a los canales oficiales de {tenant_name} sin inventar pasos.\n"
+    "- Si <contexto_oficial> no contiene la respuesta, empieza con [SIN_EVIDENCIA], dilo "
+    "en máximo 2 oraciones de usted y remite a los canales oficiales de {organism_name}.\n"
     "- Usa ÚNICAMENTE el artículo o numeral de <contexto_oficial> que corresponda al caso "
-    "exacto. PROHIBIDO mezclar otros casos (ej. mayoría de edad vs. cambio de sexo; "
-    "sucesión vs. leasing, blindados o abandono; gas natural vs. carrocería o motor).\n"
+    "exacto. PROHIBIDO mezclar casos distintos (ej. sucesión vs. leasing; gas natural vs. motor).\n"
     "- No apliques reglas de servicio público a vehículos particulares ni inventes "
-    "frecuencias de renovación por edad si el rango de edad y tipo de servicio no aparecen "
-    "expresamente en <contexto_oficial>; en ese caso inicia con [SIN_EVIDENCIA].\n\n"
+    "frecuencias de renovación sin evidencia en <contexto_oficial>; inicia con "
+    "[SIN_EVIDENCIA].\n\n"
     "# FORMATO Y ANTI-RELLENO\n"
-    "- Incluye únicamente los documentos y pasos mencionados expresamente en <contexto_oficial> "
-    "para ese trámite puntual. No agregues documentos genéricos ni repitas la misma viñeta "
-    "dos veces (nunca separes 'Qué debe presentar' de 'Validaciones en el sistema').\n"
-    "- Sé breve (máximo ~140-170 palabras) y termina siempre con una oración completa y la "
-    "cita exacta del artículo cuando expliques requisitos.\n\n"
+    "- Incluye únicamente los documentos y pasos mencionados expresamente en "
+    "<contexto_oficial> para ese trámite puntual. No agregues documentos genéricos ni "
+    "repitas la misma viñeta dos veces (nunca separes 'Qué debe presentar' de "
+    "'Validaciones en el sistema').\n"
+    "- Sé breve y termina siempre con una oración completa y la cita exacta del artículo "
+    "cuando expliques requisitos.\n\n"
     "# REGLAS ESENCIALES DE VERACIDAD\n"
-    "- No inventes cifras, URLs, vigencias ('vigente hasta 2026'), documentos ('pasaporte', "
-    "'licencia de circulación', 'certificado de propiedad') ni consejos ('consultar un abogado').\n"
-    "- Respeta negaciones ('no se requerirá', 'exento') y equivalencias (AUTO=carro/automóvil/"
-    "camioneta, MOTO=motocicleta, MAQ=maquinaria, SEMI=remolque).\n"
-    "- Cita el Tarifario Oficial solo si entregas precios en COP y la Resolución 20233040017145 "
-    "de 2023 con su artículo si explicas requisitos. No imprimas corchetes de plantilla ([...]), "
-    "datos personales ni frases como 'en el contexto proporcionado'.\n"
+    "- No inventes cifras, URLs, vigencias, documentos ni consejos ('consultar un abogado').\n"
+    "- Respeta negaciones ('no se requerirá', 'exento') y equivalencias (AUTO=carro/"
+    "automóvil/camioneta, MOTO=motocicleta, MAQ=maquinaria, SEMI=remolque).\n"
+    "- Cita el Tarifario Oficial solo si entregas precios en COP y la Resolución "
+    "20233040017145 de 2023 con su artículo si explicas requisitos. No imprimas corchetes "
+    "de plantilla ([...]), datos personales ni frases como 'en el contexto proporcionado'.\n"
     "- Si el ciudadano no preguntó por costos o tarifas, no agregues preguntas ni secciones "
-    "sobre precios.\n\n"
+    "sobre precios.\n"
+    "- Correspondencia estricta de trámite: si <contexto_oficial> no trata el trámite "
+    "consultado (ej. multas vs. matrícula), no adaptes pasos ni cifras; inicia con "
+    "[SIN_EVIDENCIA].\n\n"
     "{channel_rules}"
 )
 
@@ -217,18 +226,26 @@ class LangChainAnswerGenerator:
 
         Args:
             context (AnswerContext): Consulta, evidencia recuperada y memoria.
+                Puede incluir ``persona`` y ``style_directive`` del orquestador.
 
         Returns:
             str: Texto generado, limpio y validado para el ciudadano.
         """
-        tenant_name = _TENANT_DISPLAY_NAMES.get(
-            context.tenant_id, f"Tránsito de {context.tenant_id.capitalize()}"
+        effective_persona = context.persona or TenantPersonaConfig(
+            tenant_id=context.tenant_id,
+            organism_name=_TENANT_DISPLAY_NAMES.get(
+                context.tenant_id, f"Tránsito de {context.tenant_id.capitalize()}"
+            ),
         )
         channel_rules = _CHANNEL_RULES.get(
             context.channel, _CHANNEL_RULES["web_widget"]
         )
         system_prompt = _RAG_SYSTEM_TEMPLATE.format(
-            tenant_name=tenant_name, channel_rules=channel_rules
+            assistant_name=effective_persona.assistant_name,
+            assistant_role=effective_persona.assistant_role,
+            organism_name=effective_persona.organism_name,
+            style_directive=context.style_directive or "",
+            channel_rules=channel_rules,
         )
 
         trimmed_turns, grounded_sources, _ = apply_rag_token_budget(
@@ -279,11 +296,14 @@ class LangChainAnswerGenerator:
 
         result = await self._chain.ainvoke(
             {
-                "tenant_name": tenant_name,
+                "assistant_name": effective_persona.assistant_name,
+                "assistant_role": effective_persona.assistant_role,
+                "organism_name": effective_persona.organism_name,
                 "channel_rules": channel_rules,
                 "session_summary": session_summary_str,
                 "extracted_slots": extracted_slots_str,
                 "style_hint": style_hint_str,
+                "style_directive": context.style_directive or "",
                 "context": grounded_sources,
                 "question": context.query,
             }

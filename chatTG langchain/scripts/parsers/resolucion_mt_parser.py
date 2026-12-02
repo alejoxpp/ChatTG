@@ -13,11 +13,11 @@ Implementa la Fase 2 del pipeline de ingesta:
 """
 
 import argparse
+import json
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-import json
 from pathlib import Path
-import re
 
 from pypdf import PdfReader
 

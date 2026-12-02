@@ -10,10 +10,10 @@ Separa responsabilidades siguiendo SRP:
 """
 
 import argparse
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
-import re
 from pathlib import Path
 
 from pypdf import PdfReader

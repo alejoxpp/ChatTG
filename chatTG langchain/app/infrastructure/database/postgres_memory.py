@@ -85,7 +85,10 @@ class PostgresSessionMemory:
                         """
                         INSERT INTO chat_sessions (session_id, tenant_id, expires_at)
                         VALUES (CAST(:session_id AS uuid), :tenant_id, :expires_at)
-                        ON CONFLICT (session_id) DO NOTHING
+                        ON CONFLICT (session_id) DO UPDATE SET
+                            tenant_id = EXCLUDED.tenant_id,
+                            expires_at = EXCLUDED.expires_at,
+                            updated_at = NOW()
                         """
                     ),
                     {

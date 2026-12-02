@@ -207,6 +207,8 @@ def _infer_response_style(
         return "follow_up"
     if asks_for_price and not asks_for_requirements:
         return "tariff_only"
+    if asks_for_price and asks_for_requirements:
+        return "requirements_and_tariff"
     if model_style in ("direct_answer", "tariff_only", "requirements_guide", "follow_up"):
         return model_style
     if asks_for_requirements:

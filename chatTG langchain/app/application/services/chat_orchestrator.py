@@ -29,7 +29,10 @@ from app.domain.schemas.chat import (
     normalize_vehicle_class_value,
 )
 from app.domain.services.intent_heuristics import (
+    detect_meta_conversational_intent,
     detect_tramite_deterministic,
+    detect_uncovered_followup,
+    detect_uncovered_transit_topic,
     detect_user_sentiment_tone,
     is_short_vehicle_followup,
 )
@@ -40,11 +43,15 @@ from app.domain.services.jurisdiction_guard import (
     has_price_intent_keywords,
     mentions_active_tenant,
 )
+from app.domain.services.persona_registry import (
+    build_style_directive,
+    get_tenant_persona,
+)
+from app.domain.services.prompt_injection_guard import PromptInjectionGuard
 from app.domain.services.voice_profile import (
     detect_conversational_signals,
     get_voice_profile,
 )
-from app.domain.services.prompt_injection_guard import PromptInjectionGuard
 from app.infrastructure.ai.output_formatter import clean_chat_output, extract_fallback_signal
 from app.infrastructure.security.regex_pii_sanitizer import strip_pii_tags_for_llm
 
@@ -180,6 +187,7 @@ class ChatOrchestratorService:
         """
         t0_total = time.perf_counter()
         voice = get_voice_profile(request.tenant_id)
+        persona = get_tenant_persona(request.tenant_id)
         # ── Paso 1: Sanitización PII (Ley 1581) ──────────────────────────
         safe_message = self._sanitizer.sanitize(request.message)
         pii_masked = safe_message != request.message
@@ -204,8 +212,106 @@ class ChatOrchestratorService:
 
         llm_safe_message = strip_pii_tags_for_llm(safe_message)
 
-        # ── Paso 2: Carga de memoria híbrida (3 capas) ───────────────────
+        # ── Paso 2: Cortocircuito meta-conversacional (< 0.5 s) ────────────
+        # Se ejecuta después de Barrera 1 y ANTES de detect_uncovered_transit_topic
+        # y FAST_MODEL para evitar que preguntas sobre capacidades/saludos/despedidas
+        # atraviesen el pipeline RAG innecesariamente.
+        meta_intent = detect_meta_conversational_intent(llm_safe_message)
+        if meta_intent is not None:
+            total_s = round(time.perf_counter() - t0_total, 2)
+            LOGGER.info(
+                "Etapa chat tenant=%s total_s=%.2f meta_conversational_shortcircuit=%s status=ok",
+                request.tenant_id,
+                total_s,
+                meta_intent,
+            )
+            if meta_intent == "capabilities":
+                answer = (
+                    f"Soy {persona.assistant_name}, orientador digital de la "
+                    f"{persona.organism_name}. Con gusto le ayudo con:\n"
+                    "- Requisitos y procedimientos de trámites vehiculares "
+                    "(matrícula, traspaso, duplicados, traslado de cuenta, "
+                    "cancelación, cambio de características y levantamiento de "
+                    "prenda).\n"
+                    "- Requisitos de licencias de conducción (primera vez, "
+                    "renovación, recategorización, cambio por mayoría de edad y "
+                    "duplicados).\n"
+                    f"- Tarifas oficiales vigentes de trámites vehiculares en la "
+                    f"{persona.organism_name}.\n"
+                    "¿Qué trámite o tarifa desea consultar hoy?"
+                )
+            elif meta_intent == "greeting":
+                answer = (
+                    f"¡Hola! Soy {persona.assistant_name}, orientador digital de la "
+                    f"{persona.organism_name}. Con gusto le oriento sobre requisitos "
+                    "de trámites vehiculares, licencias de conducción y tarifas "
+                    "oficiales en Girón. ¿En qué trámite le puedo ayudar hoy?"
+                )
+            else:  # thanks_farewell
+                answer = (
+                    f"Con mucho gusto. Si más adelante necesita consultar otro "
+                    f"trámite o tarifa oficial en la {persona.organism_name}, aquí "
+                    "estaré para orientarle."
+                )
+            await self._memory.load(session_id, request.tenant_id)
+            return await self._finish(
+                request, safe_message, answer, "ok", []
+            )
+
+        # ── Paso 3: Carga de memoria híbrida (3 capas) ───────────────────
         memory = await self._memory.load(session_id, request.tenant_id)
+
+        # ── Paso 2.5: Cortocircuito determinista para temas sin cobertura ──
+        # Se ejecuta ANTES de FAST_MODEL para evitar >2 min de CPU en temas
+        # como multas, comparendos, pico y placa o patios/grúas.
+        short_followup = bool(
+            memory.extracted_slots.get("tramite")
+        ) and is_short_vehicle_followup(llm_safe_message)
+        if not short_followup:
+            last_user_msg = next(
+                (t.content for t in reversed(memory.turns) if t.role == "user"),
+                None,
+            )
+            uncovered_topic = detect_uncovered_transit_topic(
+                llm_safe_message
+            ) or detect_uncovered_followup(llm_safe_message, last_user_msg)
+            if uncovered_topic is not None:
+                total_s = round(time.perf_counter() - t0_total, 2)
+                LOGGER.info(
+                    "Etapa chat tenant=%s total_s=%.2f "
+                    "uncovered_topic_shortcircuit=%s status=fallback",
+                    request.tenant_id,
+                    total_s,
+                    uncovered_topic,
+                )
+                if uncovered_topic == "multas_comparendos":
+                    answer = (
+                        f"No cuento con información oficial sobre el pago, descuentos, cursos "
+                        f"pedagógicos o trámite de multas y comparendos en la "
+                        f"{persona.organism_name}. Le recomiendo consultar directamente en "
+                        f"{persona.fallback_contact_channel} o en los portales oficiales "
+                        "habilitados para comparendos. Si necesita orientación sobre "
+                        "trámites de vehículos o licencias, con gusto le indico."
+                    )
+                elif uncovered_topic == "pico_y_placa_horarios":
+                    answer = (
+                        f"No cuento con información oficial actualizada sobre pico y placa ni "
+                        f"horarios de atención de la {persona.organism_name}. Le recomiendo "
+                        f"verificarlo directamente en {persona.fallback_contact_channel}. Si "
+                        "tiene dudas sobre requisitos o tarifas de trámites vehiculares, con "
+                        "gusto le oriento."
+                    )
+                else:  # patios_gruas
+                    answer = (
+                        f"No cuento con información oficial sobre tarifas ni procedimientos de "
+                        f"patios, grúas o vehículos inmovilizados en la "
+                        f"{persona.organism_name}. Le recomiendo consultarlo directamente en "
+                        f"{persona.fallback_contact_channel}. Si necesita ayuda con otro "
+                        "trámite vehicular vigente, con gusto le indico."
+                    )
+                return await self._finish(
+                    request, safe_message, answer, "fallback", []
+                )
 
         # ── Paso 3: Clasificación estructurada (FAST_MODEL) ──────────────
         t0_classify = time.perf_counter()
@@ -267,18 +373,32 @@ class ChatOrchestratorService:
                     [", ".join(merged_jurisdictions[:-1]), merged_jurisdictions[-1]]
                 )
             )
-            tenant_display = (
-                "Tránsito de Girón" if request.tenant_id == "giron" else request.tenant_id
-            )
             fallback_msg = (
-                f"En este momento solo cuento con las tarifas oficiales de {tenant_display}, "
-                f"por lo que no puedo confirmarle el costo en {joined_places}. "
-                "Le recomiendo consultar directamente con el organismo de tránsito de esa "
-                "ciudad o departamento. Si desea revisar los requisitos nacionales del trámite "
-                "o conocer la tarifa vigente en Girón, con gusto le ayudo."
+                f"En este momento solo cuento con las tarifas oficiales de "
+                f"{persona.organism_name}, por lo que no puedo confirmarle el costo en "
+                f"{joined_places}. Le recomiendo consultar directamente con el organismo "
+                "de tránsito de esa ciudad o departamento. Si desea revisar los requisitos "
+                "nacionales del trámite o conocer la tarifa vigente en Girón, con gusto le "
+                "indico."
             )
             return await self._finish(
                 request, safe_message, fallback_msg, "fallback", []
+            )
+
+        # Saludo inicial: dirigir la conversación a trámites de tránsito sin
+        # entrar al flujo RAG cuando no hay un trámite previo en la sesión.
+        if _is_greeting(llm_safe_message) and not memory.extracted_slots.get("tramite"):
+            return await self._finish(
+                request,
+                safe_message,
+                (
+                    f"Hola. Soy ChatTG, su orientador digital de {persona.organism_name}. "
+                    "Le puedo ayudar con trámites como traspaso de vehículo, matrícula, "
+                    "licencia de conducción, duplicado, levantamiento de prenda o "
+                    "cancelación de matrícula. ¿Sobre qué trámite desea consultar?"
+                ),
+                "ok",
+                [],
             )
 
         det_tramite, det_sub_intent = detect_tramite_deterministic(llm_safe_message)
@@ -322,11 +442,20 @@ class ChatOrchestratorService:
                     )
                 )
             )
-            effective_response_style = (
-                "requirements_and_tariff"
-                if (effective_asks_for_price and effective_asks_for_requirements)
-                else classification.response_style
-            )
+            if effective_asks_for_price and effective_asks_for_requirements:
+                effective_response_style = "requirements_and_tariff"
+            elif effective_asks_for_price and not effective_asks_for_requirements:
+                effective_response_style = "tariff_only"
+            else:
+                effective_response_style = classification.response_style
+
+        sentiment_tone = detect_user_sentiment_tone(llm_safe_message)
+        style_directive = build_style_directive(
+            effective_response_style,
+            sentiment_tone,
+            persona,
+            request.channel,
+        )
 
         t04_needs_vehicle_clarification = (
             effective_asks_for_price
@@ -354,19 +483,24 @@ class ChatOrchestratorService:
                 request.tenant_id,
                 {
                     "tramite": effective_tramite,
-                    "asks_for_price": effective_asks_for_price,
+                    "asks_for_price": str(effective_asks_for_price),
                 },
             )
             return await self._finish(
                 request,
                 safe_message,
-                voice.m01_vehicle_clarification_msg,
+                (
+                    f"Con gusto le confirmo el valor exacto en {persona.organism_name}. "
+                    "Como la tarifa varía según el vehículo, ¿se trata de automóvil/"
+                    "camioneta, motocicleta, maquinaria o remolque?"
+                ),
                 "needs_clarification",
                 [],
             )
 
         if (
             not short_followup
+            and not effective_tramite
             and classification.needs_clarification
             and not t04_needs_vehicle_clarification
         ):
@@ -399,6 +533,8 @@ class ChatOrchestratorService:
                 query = f"{query} traspaso por sucesión artículo 5.3.2.8".strip()
             elif det_sub_intent == "combustible" and "5.3.7.1" not in query:
                 query = f"{query} cambio de combustible gas natural artículo 5.3.7.1".strip()
+            elif det_sub_intent == "color" and "5.3.7.1" not in query:
+                query = f"{query} cambio de color artículo 5.3.7.1".strip()
             elif det_sub_intent == "levantamiento" and "5.3.13" not in query:
                 query = f"{query} levantamiento de prenda gravamen artículo 5.3.13.1".strip()
             elif (
@@ -418,6 +554,13 @@ class ChatOrchestratorService:
                 and memory.turns
             )
 
+        # Compuerta para tariff_guaranteed: solo priorizar chunks tarifarios
+        # cuando haya una consulta de precio legítima sobre un tramite cubierto.
+        prioritize_tariffs = effective_asks_for_price and bool(
+            effective_tramite
+            and effective_tramite in CLASS_DEPENDENT_TARIFF_TRAMITES
+        )
+
         # ── Paso 5: Recuperación híbrida (pgvector + tsvector + RRF) ─────
         t0_retrieve = time.perf_counter()
         chunks: list[Chunk] = []
@@ -425,7 +568,7 @@ class ChatOrchestratorService:
         try:
             retrieve_kwargs: dict[str, Any] = {
                 "include_tariffs": include_tariffs,
-                "prioritize_tariffs": include_tariffs,
+                "prioritize_tariffs": prioritize_tariffs,
                 "vehicle_class": effective_tipo_vehiculo,
             }
             if det_sub_intent is not None:
@@ -465,8 +608,10 @@ class ChatOrchestratorService:
                 classification.tramite,
             )
             answer = (
-                "No encontré información oficial suficiente para responder en este momento. "
-                "Le recomiendo acudir directamente al organismo de tránsito competente."
+                f"No cuento con información oficial sobre esa consulta. Le recomiendo "
+                f"verificarlo directamente en {persona.fallback_contact_channel}. Si tiene "
+                "dudas sobre trámites o tarifas vigentes de vehículos en Girón, con gusto "
+                "le oriento."
             )
             return await self._finish(request, safe_message, answer, "fallback")
 
@@ -482,7 +627,7 @@ class ChatOrchestratorService:
                 merged_slots["tramite"] = effective_tramite
             if effective_tipo_vehiculo:
                 merged_slots["tipo_vehiculo"] = effective_tipo_vehiculo
-            merged_slots["asks_for_price"] = effective_asks_for_price
+            merged_slots["asks_for_price"] = str(effective_asks_for_price)
             active_slots = merged_slots
 
         await self._memory.update_slots(session_id, request.tenant_id, active_slots)
@@ -525,7 +670,9 @@ class ChatOrchestratorService:
             style_hint=signals.style_hint,
             asks_for_price=effective_asks_for_price,
             response_style=effective_response_style,
-            sentiment_tone=detect_user_sentiment_tone(llm_safe_message),
+            sentiment_tone=sentiment_tone,
+            persona=persona,
+            style_directive=style_directive,
         )
         t0_generate = time.perf_counter()
         try:
@@ -587,6 +734,20 @@ class ChatOrchestratorService:
 
         answer = self._sanitizer.sanitize(cleaned_generated)
         if is_fallback:
+            # RAG_MODEL indicó falta de evidencia: descartar cualquier texto
+            # alucinado (requisitos, cifras, documentos) y reemplazar por el
+            # mensaje determinista de fallback con la voz institucional.
+            LOGGER.warning(
+                "Etapa chat tenant=%s texto crudo de RAG_MODEL reemplazado por "
+                "fallback determinista (is_fallback=True)",
+                request.tenant_id,
+            )
+            answer = (
+                f"No cuento con información oficial suficiente para responder a esa "
+                f"consulta. Le recomiendo verificarlo directamente en "
+                f"{persona.fallback_contact_channel}. Si tiene dudas sobre trámites o "
+                "tarifas vigentes de vehículos, con gusto le oriento."
+            )
             return await self._finish(
                 request,
                 safe_message,
@@ -777,3 +938,20 @@ class ChatOrchestratorService:
                 )
             )
         return chunks
+
+
+def _is_greeting(message: str) -> bool:
+    """Detecta si el mensaje es un saludo inicial sin intención de trámite.
+
+    Args:
+        message (str): Mensaje ya sanitizado del ciudadano.
+
+    Returns:
+        bool: True si es un saludo simple (hola, buenos días, etc.).
+    """
+    q = message.strip().lower()
+    greeting_words = (
+        "hola", "buenos días", "buenas tardes", "buenas noches",
+        "saludos", "buen día",
+    )
+    return any(q.startswith(g) or q == g for g in greeting_words) and len(q.split()) <= 4

@@ -1,5 +1,10 @@
 {
-  "tests/unit/test_nvidia_factory.py": true,
   "tests/unit/test_new_documents_ingestion.py::test_tarifas_giron_checksum_y_valores_ancla_traspaso": true,
-  "tests/unit/test_direct_answer_and_truncation_guard.py::test_rag_injects_dynamic_style_guide[direct_answer-Responde primero de forma directa]": true
+  "tests/unit/test_direct_answer_and_truncation_guard.py::test_rag_injects_dynamic_style_guide[direct_answer-Responde primero de forma directa]": true,
+  "tests/unit/test_uncovered_topics_and_fines_guard.py::test_detect_uncovered_transit_topic[\\xbfma\\xf1ana hay pico y placa en Gir\\xf3n?-pico_y_placa_horarios]": true,
+  "tests/unit/test_uncovered_topics_and_fines_guard.py::test_detect_uncovered_transit_topic[horario de atenci\\xf3n los s\\xe1bados-pico_y_placa_horarios]": true,
+  "tests/unit/test_uncovered_topics_and_fines_guard.py::test_detect_uncovered_transit_topic[tel\\xe9fono de la secretar\\xeda de tr\\xe1nsito-pico_y_placa_horarios]": true,
+  "tests/unit/test_nvidia_factory.py::test_chat_factory_uses_configured_model_and_api_key": true,
+  "tests/unit/test_nvidia_factory.py::test_embedding_factory_adapts_async_1024_dimension_query": true,
+  "tests/unit/test_uncovered_topics_and_fines_guard.py": true
 }

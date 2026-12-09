@@ -198,6 +198,19 @@ class Settings(BaseSettings):
     # ── Observabilidad ─────────────────────────────────────────────────────────
     log_level: str = "INFO"
 
+    # ── Autenticación y autorización del panel admin ───────────────────────────
+    admin_api_key: SecretStr = SecretStr(
+        "gn-transito-giron-2026"
+    )
+    admin_api_key_header: str = "X-Admin-Key"
+
+    # ── TTL de preguntas sin respuesta ─────────────────────────────────────────
+    unanswered_question_ttl_days: int = Field(
+        default=30,
+        ge=1,
+        description="Días de vigencia de una pregunta sin respuesta antes de expirar.",
+    )
+
     @field_validator("api_prefix")
     @classmethod
     def normalize_api_prefix(cls, value: str) -> str:

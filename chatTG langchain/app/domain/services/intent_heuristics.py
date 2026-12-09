@@ -10,7 +10,7 @@ from app.domain.services.jurisdiction_guard import (
 )
 
 SentimentTone = Literal["neutral", "empathy_loss", "empathy_frustration"]
-UncoveredTransitTopic = Literal["multas_comparendos", "pico_y_placa_horarios", "patios_gruas"]
+UncoveredTransitTopic = Literal["multas_comparendos", "pico_y_placa", "patios_gruas"]
 MetaConversationalIntent = Literal["capabilities", "greeting", "thanks_farewell"]
 
 _TRAMITE_SWITCH_PATTERN = re.compile(
@@ -44,8 +44,21 @@ _MOTOR_PATTERN = re.compile(r"\bcambi(?:ar|o)\s+(?:el\s+|de\s+)?motor\b")
 _CARROCERIA_PATTERN = re.compile(r"\bcambi(?:ar|o)\s+(?:la\s+|de\s+)?carroceria\b")
 _BLINDAJE_PATTERN = re.compile(r"\b(blindaje|blindar|desmonte\s+de\s+blindaje)\b")
 _REGRABACION_PATTERN = re.compile(r"\b(regrabar|regrabacion)\b")
+_SEDE_INFO_PATTERN = re.compile(
+    r"\b("
+    r"horarios?(?:\s+de\s+atenci[oó]n)?|atienden\s+los\s+s[aá]bados|"
+    r"a\s+qu[eé]\s+hora\s+(?:abren|cierran|atienden)|"
+    r"direcci[oó]n\s+de\s+(?:la\s+)?(?:sede|tr[aá]nsito|secretar[ií]a)|"
+    r"d[oó]nde\s+(?:queda|est[aá]\s+ubicad[oa])\s+(?:la\s+)?(?:sede|tr[aá]nsito|secretar[ií]a)|"
+    r"ubicaci[oó]n\s+de\s+(?:la\s+)?(?:sede|tr[aá]nsito)|"
+    r"tel[eé]fonos?\s+de\s+(?:la\s+)?(?:sede|tr[aá]nsito|secretar[ií]a)|"
+    r"correos?\s+(?:de\s+contacto|institucionales)|canales\s+de\s+atenci[oó]n|"
+    r"portal\s+web\s+oficial"
+    r")\b"
+)
 _LEVANTAMIENTO_PATTERN = re.compile(
-    r"\b(levantar\s+(?:la\s+)?prenda|levantamiento\s+de\s+prenda|quitar\s+(?:la\s+)?prenda|levantar\s+(?:el\s+)?gravamen)\b"
+    r"\b((?:levantar|quitar(?:le)?|cancelar)\s+(?:la\s+)?prenda|"
+    r"levantamiento\s+de\s+prenda|levantar\s+(?:el\s+)?gravamen)\b"
 )
 _PLACA_Y_LICENCIA_PATTERN = re.compile(
     r"(?=.*\bplacas?\b)(?=.*\b(?:licencia\s+de\s+transito|tarjeta\s+de\s+propiedad)\b)"
@@ -83,6 +96,14 @@ _COVERED_TRAMITE_KEYWORDS: tuple[str, ...] = (
     "sucesion",
     "leasing",
     "error de digitacion",
+    "horario",
+    "horarios",
+    "direccion",
+    "ubicacion",
+    "sede",
+    "telefono",
+    "telefonos",
+    "canales",
 )
 
 # Patrones de temas de tránsito SIN cobertura documental actual.
@@ -95,13 +116,9 @@ _UNCOVERED_PATTERNS: dict[UncoveredTransitTopic, re.Pattern[str]] = {
         r"acuerdo\s+de\s+pago|simit"
         r")\b"
     ),
-    "pico_y_placa_horarios": re.compile(
+    "pico_y_placa": re.compile(
         r"\b("
-        r"pico\s+y\s+placa|horarios?\s+de\s+atenci[oó]n|"
-        r"atienden\s+los\s+s[aá]bados|"
-        r"direcci[oó]n\s+de\s+(?:la\s+)?(?:sede|tr[aá]nsito)|"
-        r"tel[eé]fono\s+de\s+tr[aá]nsito|"
-        r"tel[eé]fono\s+de\s+(?:la\s+)?secretar[ií]a\s+de\s+tr[aá]nsito"
+        r"pico\s+y\s+placa"
         r")\b"
     ),
     "patios_gruas": re.compile(
@@ -115,7 +132,8 @@ _EMPATHY_LOSS_PATTERN = re.compile(
     r"\b(falleci[oó]|muri[oó]|difunt[oa]|me\s+robaron|hurtaron|hurto)\b"
 )
 _EMPATHY_FRUSTRATION_PATTERN = re.compile(
-    r"\b(que\s+rabia|ya\s+fui\s+(?:dos|varias|\d+)\s+veces|nadie\s+me\s+dice|que\s+desorden|estoy\s+cansad[oa])\b"
+    r"\b(que\s+(?:rabia|desgaste|desorden)|ya\s+fui\s+(?:dos|varias|\d+)\s+veces|"
+    r"nadie\s+me\s+(?:dice|explica|ayuda)|estoy\s+cansad[oa])\b"
 )
 
 
@@ -177,6 +195,8 @@ def detect_tramite_deterministic(text: str) -> tuple[str | None, str | None]:
         return "alertas_gravamen", "levantamiento"
     if _PLACA_Y_LICENCIA_PATTERN.search(normalized):
         return "duplicado", "placa_y_licencia"
+    if _SEDE_INFO_PATTERN.search(normalized):
+        return "general_runt", "sede_info"
     return None, None
 
 
@@ -198,7 +218,7 @@ def detect_uncovered_transit_topic(text: str) -> UncoveredTransitTopic | None:
 
     Returns:
         El tema sin cobertura detectado (``multas_comparendos``,
-        ``pico_y_placa_horarios`` o ``patios_gruas``) o ``None`` si hay un
+        ``pico_y_placa`` o ``patios_gruas``) o ``None`` si hay un
         trámite cubierto o no se detecta ningún tema sin cobertura.
     """
     normalized = _normalize(text)
@@ -263,8 +283,9 @@ def detect_user_sentiment_tone(text: str) -> SentimentTone:
 _META_CAPABILITIES_PATTERN = re.compile(
     r"\b("
     r"que\s+(?:puedes|puede|sabes|sabe)\s+hacer|que\s+haces|"
-    r"para\s+que\s+(?:sirves|sirve)|en\s+que\s+me\s+(?:puedes|puede)\s+ayudar|"
-    r"como\s+me\s+(?:puedes|puede)\s+ayudar|que\s+tramites\s+(?:manej\w*|conoc\w*)|"
+    r"para\s+que\s+(?:sirves|sirve)|en\s+que\s+(?:tramites\s+)?me\s+(?:puedes|puede)\s+ayudar|"
+    r"como\s+me\s+(?:puedes|puede)\s+ayudar|"
+    r"(?:en\s+)?que\s+tramites\s+(?:manej\w*|conoc\w*|atend\w*|atiend\w*|cubr\w*|hay)|"
     r"que\s+servicios\s+ofreces|quien\s+eres|que\s+eres|como\s+funcionas"
     r")\b"
 )

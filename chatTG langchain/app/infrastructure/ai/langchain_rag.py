@@ -42,10 +42,10 @@ _CHANNEL_RULES = {
 _RESPONSE_STYLE_GUIDES: dict[ResponseStyle, str] = {
     "direct_answer": (
         "Responde primero la pregunta exacta del ciudadano con coherencia lógica: si una "
-        "condición impide el trámite (por ejemplo, tener multas pendientes en SIMIT para "
-        "un traspaso), responde que no es posible hasta cumplirla; si el trámite sí es "
-        "obligatorio (por ejemplo, cambiar la licencia al cumplir 18 años), confirma que "
-        "sí debe hacerlo."
+        "condición previa es obligatoria (por ejemplo, estar a paz y salvo por multas en "
+        "SIMIT para un traspaso), aclara que debe cumplirse antes del trámite; si el "
+        "trámite sí es obligatorio (por ejemplo, cambiar la licencia al cumplir 18 años), "
+        "confirma que sí debe hacerlo."
     ),
     "tariff_only": (
         "Entrega primero el valor exacto en COP según la clase de vehículo y aclara si "

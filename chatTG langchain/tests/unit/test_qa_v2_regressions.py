@@ -277,7 +277,7 @@ def test_direct_answer_guide_prevents_contradictory_yes_openings() -> None:
     """La guía direct_answer prohíbe abrir con 'Sí' si hay condición bloqueante."""
     guide = langchain_rag._RESPONSE_STYLE_GUIDES["direct_answer"]
     assert "('Sí...', 'No...'" not in guide
-    assert "responde que no es posible hasta cumplirla" in guide
+    assert "aclara que debe cumplirse antes del trámite" in guide
 
 
 def test_uncovered_followup_preserves_multas_context() -> None:
@@ -296,3 +296,32 @@ def test_color_change_maps_deterministically_to_cambio_caracteristicas() -> None
         "cambio_caracteristicas",
         "color",
     )
+
+
+def test_sede_info_and_official_contacts_preserved() -> None:
+    """Consultas de horario/dirección van a general_runt y teléfonos oficiales no se ocultan."""
+    from app.domain.services.intent_heuristics import detect_uncovered_transit_topic
+
+    assert detect_tramite_deterministic("¿Cuál es el horario de atención?") == (
+        "general_runt",
+        "sede_info",
+    )
+    assert detect_tramite_deterministic("¿Dónde queda la sede de tránsito?") == (
+        "general_runt",
+        "sede_info",
+    )
+    assert detect_uncovered_transit_topic("¿Cuál es el horario de atención?") is None
+    assert detect_uncovered_transit_topic("¿mañana hay pico y placa?") == "pico_y_placa"
+
+    sanitizer = RegexPIISanitizer()
+    text = (
+        "Teléfonos: (607) 6917272 y (310) 2445169. Correo: info@transitodegiron.com.co. "
+        "Ciudadano: 3001234567, cédula 12345678, juan@gmail.com."
+    )
+    sanitized = sanitizer.sanitize(text)
+    assert "(310) 2445169" in sanitized
+    assert "6917272" in sanitized
+    assert "info@transitodegiron.com.co" in sanitized
+    assert "3001234567" not in sanitized
+    assert "12345678" not in sanitized
+    assert "juan@gmail.com" not in sanitized

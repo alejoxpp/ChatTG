@@ -44,6 +44,7 @@ app/infrastructure/ai/output_formatter.py
 app/infrastructure/ai/token_guard.py
 app/infrastructure/database/__init__.py
 app/infrastructure/database/connection.py
+app/infrastructure/database/models.py
 app/infrastructure/database/pgvector_retriever.py
 app/infrastructure/database/postgres_memory.py
 app/infrastructure/security/__init__.py

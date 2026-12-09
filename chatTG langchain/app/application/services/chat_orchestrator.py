@@ -13,13 +13,19 @@ proporcionar una respuesta basada en la normativa disponible.
 import logging
 import os
 import time
+import unicodedata
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from app.domain.entities.chat import Chunk
+from app.domain.entities.pico_placa import PicoPlacaEntry
+from app.domain.ports.calendar_port import CalendarPort
 from app.domain.ports.llm_ports import AnswerGeneratorPort, QueryClassifierPort
 from app.domain.ports.memory_port import SessionMemoryPort
+from app.domain.ports.pico_placa_port import PicoPlacaPort
 from app.domain.ports.pii_sanitizer import PIISanitizerPort
 from app.domain.ports.retriever_port import HybridRetrieverPort, RerankerPort
 from app.domain.schemas.chat import (
@@ -97,6 +103,23 @@ def _normalize_source_name(source: str) -> str:
     return stem.replace("_", " ").strip() or "Normativa oficial de tránsito"
 
 
+_DIAS_SEMANA_ES: tuple[str, ...] = (
+    "lunes",
+    "martes",
+    "miércoles",
+    "jueves",
+    "viernes",
+    "sábado",
+    "domingo",
+)
+
+
+def _sin_tildes(texto: str) -> str:
+    """Minúsculas sin tildes para comparar días y palabras clave."""
+    descompuesto = unicodedata.normalize("NFKD", texto.lower())
+    return "".join(c for c in descompuesto if not unicodedata.combining(c))
+
+
 class ChatOrchestratorService:
     """Servicio de aplicación que orquesta el flujo de chat por puertos.
 
@@ -125,7 +148,9 @@ class ChatOrchestratorService:
         memory: SessionMemoryPort,
         min_similarity: float,
         retrieval_limit: int,
+        calendar_port: CalendarPort | None = None,
         prompt_guard: PromptInjectionGuard | None = None,
+        pico_placa_port: PicoPlacaPort | None = None,
     ) -> None:
         """Inicializa el orquestador con dependencias inyectadas por contrato.
 
@@ -161,6 +186,8 @@ class ChatOrchestratorService:
         self._min_similarity = min_similarity
         self._retrieval_limit = retrieval_limit
         self._prompt_guard = prompt_guard or PromptInjectionGuard()
+        self._calendar_port = calendar_port
+        self._pico_placa_port = pico_placa_port
 
     async def execute(self, request: ChatRequest) -> ChatResponse:
         """Procesa una consulta ciudadana y retorna una respuesta tipada.
@@ -211,9 +238,8 @@ class ChatOrchestratorService:
             )
 
         llm_safe_message = strip_pii_tags_for_llm(safe_message)
-
-        # ── Paso 2: Cortocircuito meta-conversacional (< 0.5 s) ────────────
-        # Se ejecuta después de Barrera 1 y ANTES de detect_uncovered_transit_topic
+        # ?? Paso 2: Cortocircuito meta-conversacional (< 0.5 s) ????????????
+        # Se ejecuta despu?s de Barrera 1 y ANTES de detect_uncovered_transit_topic
         # y FAST_MODEL para evitar que preguntas sobre capacidades/saludos/despedidas
         # atraviesen el pipeline RAG innecesariamente.
         meta_intent = detect_meta_conversational_intent(llm_safe_message)
@@ -231,27 +257,31 @@ class ChatOrchestratorService:
                     f"{persona.organism_name}. Con gusto le ayudo con:\n"
                     "- Requisitos y procedimientos de trámites vehiculares "
                     "(matrícula, traspaso, duplicados, traslado de cuenta, "
-                    "cancelación, cambio de características y levantamiento de "
+                    "cancelación, cambios de características y levantamiento de "
                     "prenda).\n"
                     "- Requisitos de licencias de conducción (primera vez, "
                     "renovación, recategorización, cambio por mayoría de edad y "
                     "duplicados).\n"
                     f"- Tarifas oficiales vigentes de trámites vehiculares en la "
                     f"{persona.organism_name}.\n"
-                    "¿Qué trámite o tarifa desea consultar hoy?"
+                    "- Pico y placa vigente en Girón.\n"
+                    f"- Horarios, sede y canales de atención de la "
+                    f"{persona.organism_name}.\n"
+                    "¿Qué desea consultar hoy?"
                 )
             elif meta_intent == "greeting":
                 answer = (
                     f"¡Hola! Soy {persona.assistant_name}, orientador digital de la "
                     f"{persona.organism_name}. Con gusto le oriento sobre requisitos "
-                    "de trámites vehiculares, licencias de conducción y tarifas "
-                    "oficiales en Girón. ¿En qué trámite le puedo ayudar hoy?"
+                    "y trámites vehiculares, licencias de conducción, tarifas "
+                    "oficiales, pico y placa, y horarios/sede/canales de atención "
+                    "en Girón. ¿En qué le puedo ayudar hoy?"
                 )
             else:  # thanks_farewell
                 answer = (
                     f"Con mucho gusto. Si más adelante necesita consultar otro "
-                    f"trámite o tarifa oficial en la {persona.organism_name}, aquí "
-                    "estaré para orientarle."
+                    f"trámite, tarifa, pico y placa o información de atención de la "
+                    f"{persona.organism_name}, aquí estaré para orientarle."
                 )
             await self._memory.load(session_id, request.tenant_id)
             return await self._finish(
@@ -279,11 +309,27 @@ class ChatOrchestratorService:
                 total_s = round(time.perf_counter() - t0_total, 2)
                 LOGGER.info(
                     "Etapa chat tenant=%s total_s=%.2f "
-                    "uncovered_topic_shortcircuit=%s status=fallback",
+                    "uncovered_topic_shortcircuit=%s",
                     request.tenant_id,
                     total_s,
                     uncovered_topic,
                 )
+                if uncovered_topic == "pico_y_placa":
+                    answer = await self._responder_pico_placa(llm_safe_message)
+                    if answer is not None:
+                        return await self._finish(
+                            request, safe_message, answer, "ok", []
+                        )
+                    answer = (
+                        f"No cuento con información oficial actualizada sobre pico y "
+                        f"placa de la {persona.organism_name}. Le recomiendo "
+                        f"verificarlo directamente en {persona.fallback_contact_channel}. "
+                        "Si tiene dudas sobre requisitos o tarifas de trámites "
+                        "vehiculares, con gusto le oriento."
+                    )
+                    return await self._finish(
+                        request, safe_message, answer, "fallback", []
+                    )
                 if uncovered_topic == "multas_comparendos":
                     answer = (
                         f"No cuento con información oficial sobre el pago, descuentos, cursos "
@@ -292,14 +338,6 @@ class ChatOrchestratorService:
                         f"{persona.fallback_contact_channel} o en los portales oficiales "
                         "habilitados para comparendos. Si necesita orientación sobre "
                         "trámites de vehículos o licencias, con gusto le indico."
-                    )
-                elif uncovered_topic == "pico_y_placa_horarios":
-                    answer = (
-                        f"No cuento con información oficial actualizada sobre pico y placa ni "
-                        f"horarios de atención de la {persona.organism_name}. Le recomiendo "
-                        f"verificarlo directamente en {persona.fallback_contact_channel}. Si "
-                        "tiene dudas sobre requisitos o tarifas de trámites vehiculares, con "
-                        "gusto le oriento."
                     )
                 else:  # patios_gruas
                     answer = (
@@ -537,6 +575,8 @@ class ChatOrchestratorService:
                 query = f"{query} cambio de color artículo 5.3.7.1".strip()
             elif det_sub_intent == "levantamiento" and "5.3.13" not in query:
                 query = f"{query} levantamiento de prenda gravamen artículo 5.3.13.1".strip()
+            elif det_sub_intent == "sede_info":
+                query = f"{query} sede horario atencion direccion telefonos canales giron".strip()
             elif (
                 effective_tramite
                 and effective_tramite not in query.lower()
@@ -561,6 +601,46 @@ class ChatOrchestratorService:
             and effective_tramite in CLASS_DEPENDENT_TARIFF_TRAMITES
         )
 
+        # ── Paso 4.5: Consulta de calendario de atención (cierres/festivos) ──
+        # Zona horaria America/Bogota. Si hay cierre_total o falla_temporal,
+        # retorna respuesta determinista sin embeddings ni recuperación.
+        tz = ZoneInfo("America/Bogota")
+        fecha_hoy = datetime.now(tz).strftime("%Y-%m-%d")
+        if self._calendar_port is not None:
+            calendario = await self._calendar_port.get_horario_vigente(
+                tenant_id=request.tenant_id, fecha=fecha_hoy
+            )
+            if calendario is not None:
+                if calendario.tipo in ("cierre_total", "falla_temporal"):
+                    LOGGER.info(
+                        "Etapa chat tenant=%s fecha=%s calendario=%s prioridad=%s "
+                        "status=fallback reason=cierre",
+                        request.tenant_id,
+                        fecha_hoy,
+                        calendario.tipo,
+                        calendario.prioridad,
+                    )
+                    mensaje = (
+                        calendario.mensaje_publico
+                        or "La sede no está atendiendo hoy por cierre temporal."
+                    )
+                    return await self._finish(
+                        request,
+                        safe_message,
+                        mensaje,
+                        "fallback",
+                        sources=[],
+                    )
+                if calendario.tipo == "cierre_parcial":
+                    LOGGER.info(
+                        "Etapa chat tenant=%s fecha=%s calendario=%s prioridad=%s "
+                        "status=ok reason=cierre_parcial",
+                        request.tenant_id,
+                        fecha_hoy,
+                        calendario.tipo,
+                        calendario.prioridad,
+                    )
+
         # ── Paso 5: Recuperación híbrida (pgvector + tsvector + RRF) ─────
         t0_retrieve = time.perf_counter()
         chunks: list[Chunk] = []
@@ -571,7 +651,7 @@ class ChatOrchestratorService:
                 "prioritize_tariffs": prioritize_tariffs,
                 "vehicle_class": effective_tipo_vehiculo,
             }
-            if det_sub_intent is not None:
+            if det_sub_intent in ("sucesion", "combustible", "color", "levantamiento"):
                 retrieve_kwargs["sub_intent"] = det_sub_intent
             chunks = await self._retriever.retrieve(
                 request.tenant_id,
@@ -780,6 +860,82 @@ class ChatOrchestratorService:
             final_status,
             normalized_sources,
         )
+
+    async def _responder_pico_placa(self, mensaje: str) -> str | None:
+        """Compone la respuesta de pico y placa desde la tabla estructurada.
+
+        Lee las reglas activas (fuente que edita el panel) y arma un resumen
+        semanal. Resalta el día consultado cuando el mensaje menciona
+        ``hoy``, ``mañana`` o un día de la semana.
+        """
+        if self._pico_placa_port is None:
+            return None
+        reglas = [
+            regla
+            for regla in await self._pico_placa_port.listar(activo=True)
+            if regla.activo
+        ]
+        if not reglas:
+            return None
+
+        normalizado = _sin_tildes(mensaje)
+        hoy = datetime.now(ZoneInfo("America/Bogota")).date()
+        objetivo: int | None = None
+        referencia = ""
+        if "manana" in normalizado:
+            objetivo = (hoy.weekday() + 1) % 7
+            referencia = "Mañana"
+        elif "hoy" in normalizado:
+            objetivo = hoy.weekday()
+            referencia = "Hoy"
+        else:
+            for indice, dia in enumerate(_DIAS_SEMANA_ES):
+                if _sin_tildes(dia) in normalizado:
+                    objetivo = indice
+                    referencia = f"El {dia}"
+                    break
+
+        por_dia: dict[int, PicoPlacaEntry] = {}
+        for regla in sorted(reglas, key=lambda r: r.fecha):
+            por_dia.setdefault(regla.fecha.weekday(), regla)
+
+        lineas: list[str] = []
+        for indice in range(7):
+            regla = por_dia.get(indice)
+            if regla is None:
+                continue
+            etiqueta = _DIAS_SEMANA_ES[indice].capitalize()
+            if indice >= 5:
+                etiqueta = f"{etiqueta} {regla.fecha.day}"
+            if regla.horario_inicio and regla.horario_fin:
+                etiqueta += f" ({regla.horario_inicio} a {regla.horario_fin})"
+            lineas.append(f"- {etiqueta}: {regla.digitos or 'sin restricción'}")
+
+        if not lineas:
+            return None
+
+        encabezado = "Pico y placa en Girón (rotación vigente, carro y moto):"
+        if objetivo is not None:
+            regla_dia = por_dia.get(objetivo)
+            if regla_dia is not None and regla_dia.digitos:
+                horario = ""
+                if regla_dia.horario_inicio and regla_dia.horario_fin:
+                    horario = (
+                        f" (horario: {regla_dia.horario_inicio} a "
+                        f"{regla_dia.horario_fin})"
+                    )
+                prefijo = (
+                    f"{referencia} rigen los dígitos {regla_dia.digitos} "
+                    f"para carro y moto{horario}."
+                )
+                return f"{prefijo}\n\n{encabezado}\n" + "\n".join(lineas)
+            if regla_dia is None:
+                prefijo = (
+                    f"{referencia} no hay restricción de pico y placa registrada."
+                )
+                return f"{prefijo}\n\n{encabezado}\n" + "\n".join(lineas)
+
+        return f"{encabezado}\n" + "\n".join(lineas)
 
     async def _finish(
         self,

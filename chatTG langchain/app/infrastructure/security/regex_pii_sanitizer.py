@@ -72,8 +72,18 @@ class RegexPIISanitizer:
         (re.compile(r"(?<!\d)\d{6,10}(?!\d)"), "[CEDULA_OCULTA]"),
     )
 
+    _OFFICIAL_ALLOWLIST_PATTERN: re.Pattern[str] = re.compile(
+        r"(?:\(310\)\s*2445169|\b(?:\+?57[\s.-]?)?310[\s.-]?244[\s.-]?5169\b|"
+        r"\b6917272\b|"
+        r"\b[A-Za-z0-9._%+-]+@(?:transitodegiron\.com\.co|giron-santander\.gov\.co)\b)",
+        re.IGNORECASE,
+    )
+
     def sanitize(self, text: str) -> str:
         """Enmascara identificadores personales detectados en el texto.
+
+        Preserva los canales institucionales públicos de Tránsito de Girón
+        (teléfonos y correos oficiales) mientras oculta toda PII ciudadana.
 
         Args:
             text (str): Texto original del ciudadano, respuesta del modelo o
@@ -91,7 +101,17 @@ class RegexPIISanitizer:
         """
         if not isinstance(text, str):
             raise TypeError("text debe ser de tipo str.")
-        sanitized = text
+
+        preserved: list[str] = []
+
+        def _hold_official(match: re.Match[str]) -> str:
+            token = f"__OFFICIAL_CONTACT_{len(preserved)}__"
+            preserved.append(match.group(0))
+            return token
+
+        sanitized = self._OFFICIAL_ALLOWLIST_PATTERN.sub(_hold_official, text)
         for pattern, replacement in self._patterns:
             sanitized = pattern.sub(replacement, sanitized)
+        for idx, original in enumerate(preserved):
+            sanitized = sanitized.replace(f"__OFFICIAL_CONTACT_{idx}__", original)
         return sanitized

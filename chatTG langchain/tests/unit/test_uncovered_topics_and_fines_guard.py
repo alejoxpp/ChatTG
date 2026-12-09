@@ -15,12 +15,14 @@ Valida:
 
 import time
 import uuid
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 
 import pytest
 
 from app.application.services.chat_orchestrator import ChatOrchestratorService
 from app.domain.entities.chat import Chunk, SessionMemory
+from app.domain.entities.pico_placa import PicoPlacaEntry
 from app.domain.schemas.chat import ChatRequest, QueryClassification
 from app.domain.services.intent_heuristics import detect_uncovered_transit_topic
 from app.domain.services.jurisdiction_guard import has_price_intent_keywords
@@ -102,10 +104,44 @@ class _PromptGuardAllow:
         return self._Result()
 
 
+class _PicoPlacaFake:
+    """Puerto de pico y placa que devuelve reglas predefinidas."""
+
+    def __init__(self, reglas: list[PicoPlacaEntry]) -> None:
+        self._reglas = reglas
+
+    async def listar(
+        self,
+        fecha: str | None = None,
+        tipo_vehiculo: str | None = None,
+        activo: bool | None = None,
+    ) -> list[PicoPlacaEntry]:
+        return list(self._reglas)
+
+    async def get_vigente(
+        self, fecha: str, tipo_vehiculo: str
+    ) -> PicoPlacaEntry | None:
+        return None
+
+    async def crear(
+        self, entrada: PicoPlacaEntry, usuario_id: int
+    ) -> PicoPlacaEntry:
+        return entrada
+
+    async def actualizar(
+        self, regla_id: int, datos: dict, usuario_id: int
+    ) -> PicoPlacaEntry | None:
+        return None
+
+    async def eliminar(self, regla_id: int, usuario_id: int, hard: bool = False) -> bool:
+        return True
+
+
 def _make_service(
     classifier: QueryClassification,
     retriever: _RetrieverSpy | None = None,
     generator: _GeneratorSpy | None = None,
+    pico_placa_port: _PicoPlacaFake | None = None,
 ) -> ChatOrchestratorService:
     """Construye un orquestador con dependencias inyectadas para pruebas."""
     return ChatOrchestratorService(
@@ -118,6 +154,7 @@ def _make_service(
         min_similarity=0.20,
         retrieval_limit=6,
         prompt_guard=_PromptGuardAllow(),
+        pico_placa_port=pico_placa_port,
     )
 
 
@@ -134,9 +171,9 @@ def _make_service(
         ("impugnar un comparendo", "multas_comparendos"),
         ("acuerdo de pago de multas", "multas_comparendos"),
         ("consultar estado simit de una multa", "multas_comparendos"),
-        ("¿mañana hay pico y placa en Girón?", "pico_y_placa_horarios"),
-        ("horario de atención los sábados", "pico_y_placa_horarios"),
-        ("teléfono de la secretaría de tránsito", "pico_y_placa_horarios"),
+        ("¿mañana hay pico y placa en Girón?", "pico_y_placa"),
+        ("horario de atención los sábados", None),
+        ("teléfono de la secretaría de tránsito", None),
         ("me inmovilizaron la moto, ¿cómo la saco de patios?", "patios_gruas"),
         ("tarifa de patios y grúas", "patios_gruas"),
         # Trámites cubiertos -> None (blinda N-01).
@@ -268,10 +305,7 @@ async def test_orchestrator_pico_y_placa_fallback():
             tenant_id="giron",
             session_id=uuid.uuid4(),
             channel="web_widget",
-            message=(
-                "¿Mañana hay pico y placa en Girón para placas terminadas en 4 "
-                "y cuál es el horario de atención los sábados?"
-            ),
+            message="¿Cuál es el pico y placa en Girón?",
         )
     )
 
@@ -282,7 +316,55 @@ async def test_orchestrator_pico_y_placa_fallback():
 
 
 @pytest.mark.asyncio
-async def test_orchestrator_patios_gruas_fallback():
+async def test_orchestrator_pico_y_placa_responde_con_datos():
+    """Con reglas cargadas, el chat responde pico y placa desde la tabla (ok)."""
+    reglas = [
+        PicoPlacaEntry(
+            id=1,
+            fecha=datetime(2026, 10, 5, tzinfo=UTC),
+            digitos="5 y 6",
+            tipo_vehiculo="todos",
+            regla_oficial="Lunes: no circulan placas terminadas en 5 o 6.",
+        ),
+        PicoPlacaEntry(
+            id=2,
+            fecha=datetime(2026, 10, 6, tzinfo=UTC),
+            digitos="7 y 8",
+            tipo_vehiculo="todos",
+            regla_oficial="Martes: no circulan placas terminadas en 7 u 8.",
+        ),
+    ]
+    retriever = _RetrieverSpy()
+    generator = _GeneratorSpy()
+    service = _make_service(
+        QueryClassification(
+            in_domain=True,
+            prompt_injection=False,
+            needs_clarification=False,
+            tramite=None,
+            asks_for_price=False,
+            asks_for_requirements=False,
+            rewritten_query="pico y placa",
+        ),
+        retriever=retriever,
+        generator=generator,
+        pico_placa_port=_PicoPlacaFake(reglas),
+    )
+
+    response = await service.execute(
+        ChatRequest(
+            tenant_id="giron",
+            session_id=uuid.uuid4(),
+            channel="web_widget",
+            message="¿Cuál es el pico y placa en Girón?",
+        )
+    )
+
+    assert response.status == "ok"
+    assert "5 y 6" in response.answer
+    assert "Lunes" in response.answer
+    assert retriever.called is False
+    assert generator.called is False
     retriever = _RetrieverSpy()
     generator = _GeneratorSpy()
     service = _make_service(

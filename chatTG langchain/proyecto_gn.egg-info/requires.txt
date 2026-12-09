@@ -9,6 +9,8 @@ pypdf<7.0,>=6.0
 SQLAlchemy[asyncio]<3.0,>=2.0
 asyncpg<1.0,>=0.29
 pgvector<1.0,>=0.2
+alembic<2.0,>=1.13
+passlib[bcrypt]<2.0,>=1.1
 
 [dev]
 pytest>=8.0

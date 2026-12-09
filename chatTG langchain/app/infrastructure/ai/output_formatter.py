@@ -281,10 +281,25 @@ def repair_truncated_output(text: str) -> tuple[str, bool]:
         tuple[str, bool]: Tupla ``(texto_reparado, was_truncated)``.
     """
     stripped = text.strip()
-    if not stripped or _COMPLETE_END_PATTERN.search(stripped):
+    if not stripped:
         return stripped, False
 
     lines = stripped.splitlines()
+    removed_orphan = False
+    while len(lines) > 1 and (
+        not lines[-1].strip() or lines[-1].strip().rstrip("*").endswith(":")
+    ):
+        if lines[-1].strip().rstrip("*").endswith(":"):
+            removed_orphan = True
+        lines.pop()
+    if removed_orphan:
+        cleaned_orphan = "\n".join(lines).strip()
+        if cleaned_orphan and _COMPLETE_END_PATTERN.search(cleaned_orphan):
+            return cleaned_orphan, True
+        stripped = cleaned_orphan
+
+    if _COMPLETE_END_PATTERN.search(stripped):
+        return stripped, False
     if len(lines) > 1:
         kept = list(lines[:-1])
         while kept and (

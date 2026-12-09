@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ChatTG — Panel de Edición</title>
+    <link rel="stylesheet" href="/static/admin/css/style.css">
+</head>
+<body>
+    <header class="admin-header">
+        <div class="container header-row">
+            <div class="brand">
+                <h1>ChatTG — Panel de Edición</h1>
+                <span class="badge" id="userBadge">Sin conectar</span>
+            </div>
+            <div class="auth-box">
+                <input id="apiKey" type="password" placeholder="X-Admin-Key" autocomplete="off">
+                <button id="connectBtn" class="btn btn-primary" type="button">Conectar</button>
+                <a href="/" class="btn btn-secondary">Ir al chat</a>
+            </div>
+        </div>
+    </header>
+
+    <nav class="admin-nav">
+        <div class="container">
+            <a href="#" class="nav-link active" data-section="dashboard">Panel</a>
+            <a href="#" class="nav-link" data-section="calendar">Calendario</a>
+            <a href="#" class="nav-link" data-section="tariffs">Tarifas</a>
+            <a href="#" class="nav-link" data-section="sedes">Sedes</a>
+            <a href="#" class="nav-link" data-section="canales">Canales</a>
+            <a href="#" class="nav-link" data-section="avisos">Avisos</a>
+            <a href="#" class="nav-link" data-section="chunks">Chunks</a>
+            <a href="#" class="nav-link" data-section="pico">Pico y placa</a>
+            <a href="#" class="nav-link" data-section="audit">Auditoría</a>
+        </div>
+    </nav>
+
+    <main class="container">
+        <section id="section-dashboard" class="section active">
+            <h2>Resumen</h2>
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <h3>Usuarios admin</h3>
+                    <p id="statUsers">-</p>
+                </div>
+                <div class="stat-card">
+                    <h3>Entradas de auditoría</h3>
+                    <p id="statAudit">-</p>
+                </div>
+                <div class="stat-card">
+                    <h3>Estado</h3>
+                    <p id="statStatus">-</p>
+                </div>
+            </div>
+            <p class="hint">
+                Usa las pestañas superiores para crear, editar y eliminar registros.
+                Los botones "Editar" y "Eliminar" aparecen en cada fila.
+            </p>
+        </section>
+
+        <div id="sections"></div>
+
+        <section id="section-audit" class="section">
+            <div class="section-head">
+                <h2>Registro de Auditoría</h2>
+                <button class="btn btn-secondary" id="reloadAudit" type="button">Recargar</button>
+            </div>
+            <div class="table-container">
+                <table>
+                    <thead>
+                        <tr><th>Acción</th><th>Entidad</th><th>ID Entidad</th><th>Usuario</th><th>Fecha</th></tr>
+                    </thead>
+                    <tbody id="tbody-audit">
+                        <tr><td colspan="5" class="empty-state">Sin datos</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    <div id="modal" class="modal hidden">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 id="modalTitle">Editar</h3>
+                <button id="modalClose" class="btn-icon" type="button" aria-label="Cerrar">&times;</button>
+            </div>
+            <form id="modalForm">
+                <div id="modalFields" class="modal-fields"></div>
+                <div class="modal-actions">
+                    <button type="button" id="modalCancel" class="btn btn-secondary">Cancelar</button>
+                    <button type="submit" class="btn btn-primary">Guardar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div id="toast" class="toast hidden"></div>
+
+    <script src="/static/admin/js/app.js"></script>
+</body>
+</html>

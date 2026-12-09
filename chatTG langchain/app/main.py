@@ -14,6 +14,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 from starlette.middleware.cors import CORSMiddleware
 from starlette.responses import Response
 
+from app.api.v1.endpoints.admin import router as admin_router
 from app.api.v1.endpoints.chat import router as chat_router
 from app.core.config import get_settings
 from app.core.exceptions import (
@@ -42,6 +43,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title=settings.app_name, version="1.0.0", lifespan=lifespan)
 app.include_router(chat_router, prefix=settings.api_prefix)
+app.include_router(admin_router, prefix=settings.api_prefix)
 
 app.add_middleware(
     CORSMiddleware,
@@ -65,12 +67,19 @@ _STATIC_DIR = Path(__file__).resolve().parent / "static"
 app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")
 
 _STATIC_INDEX = _STATIC_DIR / "index.html"
+_ADMIN_INDEX = _STATIC_DIR / "admin" / "index.html"
 
 
 @app.get("/", include_in_schema=False)
 async def chat_ui() -> FileResponse:
     """Sirve la consola web ligera para pruebas interactivas del chat."""
     return FileResponse(_STATIC_INDEX)
+
+
+@app.get("/admin", include_in_schema=False)
+async def admin_ui() -> FileResponse:
+    """Sirve el panel de edición de contenidos administrables."""
+    return FileResponse(_ADMIN_INDEX)
 
 
 @app.middleware("http")

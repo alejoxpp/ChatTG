@@ -1,7 +1,7 @@
 """Pruebas unitarias para el servicio de calendario de atención."""
 
 from datetime import datetime
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock
 
 import pytest
 

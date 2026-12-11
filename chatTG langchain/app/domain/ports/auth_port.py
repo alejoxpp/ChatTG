@@ -6,7 +6,7 @@ mediante API key simple y validar roles sobre acciones permitidas.
 
 from typing import Protocol
 
-from app.domain.entities.admin import AdminUser, AdminSession
+from app.domain.entities.admin import AdminSession, AdminUser
 
 
 class AuthPort(Protocol):

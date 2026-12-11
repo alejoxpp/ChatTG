@@ -1,6 +1,6 @@
 """Puerto de gestión de sedes con vigencia."""
 
-from typing import Protocol
+from typing import Any, Protocol
 
 from app.domain.entities.sede_canal_aviso import SedeEntry
 
@@ -20,7 +20,9 @@ class SedePort(Protocol):
         """Crea una sede."""
         ...
 
-    async def actualizar(self, sede_id: int, datos: dict, usuario_id: int) -> SedeEntry | None:
+    async def actualizar(
+        self, sede_id: int, datos: dict[str, Any], usuario_id: int
+    ) -> SedeEntry | None:
         """Actualiza una sede."""
         ...
 

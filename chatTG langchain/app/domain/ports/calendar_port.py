@@ -4,7 +4,7 @@ Define la interfaz para consultar y gestionar el calendario de atención de
 tránsito, con resolución de horarios vigentes por fecha y prioridad.
 """
 
-from typing import Protocol
+from typing import Any, Protocol
 
 from app.domain.entities.calendar import CalendarEntry, TipoCalendario
 
@@ -69,7 +69,7 @@ class CalendarPort(Protocol):
     async def update(
         self,
         entry_id: int,
-        datos: dict,
+        datos: dict[str, Any],
         usuario_id: int,
     ) -> CalendarEntry | None:
         """Actualiza una entrada de calendario existente.

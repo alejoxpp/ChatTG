@@ -46,14 +46,31 @@ _BLINDAJE_PATTERN = re.compile(r"\b(blindaje|blindar|desmonte\s+de\s+blindaje)\b
 _REGRABACION_PATTERN = re.compile(r"\b(regrabar|regrabacion)\b")
 _SEDE_INFO_PATTERN = re.compile(
     r"\b("
-    r"horarios?(?:\s+de\s+atenci[oó]n)?|atienden\s+los\s+s[aá]bados|"
-    r"a\s+qu[eé]\s+hora\s+(?:abren|cierran|atienden)|"
+    r"horarios?(?:\s+de\s+atenci[oó]n)?|atenci[oó]n\s+al\s+p[uú]blico|"
+    r"(?:hay|tienen)\s+atenci[oó]n|"
+    r"abren|cierran|atienden|trabajan|"
     r"direcci[oó]n\s+de\s+(?:la\s+)?(?:sede|tr[aá]nsito|secretar[ií]a)|"
     r"d[oó]nde\s+(?:queda|est[aá]\s+ubicad[oa])\s+(?:la\s+)?(?:sede|tr[aá]nsito|secretar[ií]a)|"
     r"ubicaci[oó]n\s+de\s+(?:la\s+)?(?:sede|tr[aá]nsito)|"
     r"tel[eé]fonos?\s+de\s+(?:la\s+)?(?:sede|tr[aá]nsito|secretar[ií]a)|"
     r"correos?\s+(?:de\s+contacto|institucionales)|canales\s+de\s+atenci[oó]n|"
     r"portal\s+web\s+oficial"
+    r")\b"
+)
+_HORARIO_ATENCION_PATTERN = re.compile(
+    r"\b("
+    r"horarios?(?:\s+de\s+atenci[oó]n)?|"
+    r"atenci[oó]n\s+al\s+p[uú]blico|"
+    r"(?:hay|tienen)\s+atenci[oó]n|"
+    r"abren|cierran|atienden|trabajan"
+    r")\b"
+)
+_SPECIFIC_TRAMITE_EXCLUSION_PATTERN = re.compile(
+    r"\b("
+    r"traspaso|matr[ií]cula|matricular|licencia|renovar|recategoriz\w*|"
+    r"duplicado|traslado|radicado|cancelaci[oó]n|rematr[ií]cula|"
+    r"prenda|gravamen|sucesi[oó]n|leasing|cambio\s+de\s+(?:color|motor|combustible|placa|servicio)|"
+    r"pico\s+y\s+placa|multas?|comparendos?|patios?|gr[uú]as?"
     r")\b"
 )
 _LEVANTAMIENTO_PATTERN = re.compile(
@@ -200,6 +217,24 @@ def detect_tramite_deterministic(text: str) -> tuple[str | None, str | None]:
     return None, None
 
 
+def is_horario_atencion_query(text: str) -> bool:
+    """Detecta consultas sobre horarios de atención o días de apertura de la sede.
+
+    Excluye consultas sobre trámites específicos o temas sin cobertura (como
+    pico y placa) para no interferir con sus flujos propios.
+
+    Args:
+        text (str): Consulta ciudadana sanitizada.
+
+    Returns:
+        bool: ``True`` si la consulta trata sobre horarios o días de atención.
+    """
+    normalized = _normalize(text)
+    if _SPECIFIC_TRAMITE_EXCLUSION_PATTERN.search(normalized):
+        return False
+    return bool(_HORARIO_ATENCION_PATTERN.search(normalized))
+
+
 def detect_uncovered_transit_topic(text: str) -> UncoveredTransitTopic | None:
     """Detecta temas de tránsito sin cobertura documental actual.
 
@@ -255,6 +290,8 @@ def detect_uncovered_followup(
         return None
     tramite_detectado, _ = detect_tramite_deterministic(text)
     if tramite_detectado is not None:
+        return None
+    if is_horario_atencion_query(text):
         return None
     if any(kw in normalized for kw in _COVERED_TRAMITE_KEYWORDS):
         return None

@@ -58,43 +58,6 @@ class TariffPort(Protocol):
         """Crea una nueva entrada de tarifa."""
         ...
 
-    async def importar_csv(
-        self,
-        tenant_id: str,
-        contenido_csv: str,
-        vigencia: int,
-        usuario_id: int,
-    ) -> dict:
-        """Importa tarifas desde un archivo CSV.
-
-        El CSV debe tener columnas: tramite,tipo_vehiculo,concepto,valor,moneda,fuente.
-
-        Args:
-            tenant_id (str): Identificador del organismo.
-            contenido_csv (str): Contenido del CSV como texto.
-            vigencia (int): Año de vigencia para las tarifas importadas.
-            usuario_id (int): Usuario que realiza la importación.
-
-        Returns:
-            dict: Estadísticas de la importación (insertadas, errores).
-        """
-        ...
-
-    async def comparar_versiones(
-        self,
-        tenant_id: str,
-        tramite: str,
-        tipo_vehiculo: TipoVehiculo,
-        vigencia_origen: int,
-        vigencia_destino: int,
-    ) -> dict:
-        """Compara dos versiones de una tarifa entre vigencias.
-
-        Returns:
-            dict: Diferencias de valor y campos entre versiones.
-        """
-        ...
-
     async def eliminar(
         self, tarifa_id: int, usuario_id: int, hard: bool = False
     ) -> bool:

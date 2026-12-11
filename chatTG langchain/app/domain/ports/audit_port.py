@@ -4,7 +4,7 @@ Define la interfaz para registrar acciones ejecutadas por usuarios del panel
 admin, con trazabilidad de quién, qué, cuándo y cómo cambió cada entidad.
 """
 
-from typing import Protocol
+from typing import Any, Protocol
 
 from app.domain.entities.admin import AuditEntry
 
@@ -22,8 +22,8 @@ class AuditPort(Protocol):
         entidad: str,
         entidad_id: str,
         usuario_id: int | None = None,
-        datos_antes: dict | None = None,
-        datos_despues: dict | None = None,
+        datos_antes: dict[str, Any] | None = None,
+        datos_despues: dict[str, Any] | None = None,
         ip: str | None = None,
     ) -> AuditEntry:
         """Registra una acción de auditoría.

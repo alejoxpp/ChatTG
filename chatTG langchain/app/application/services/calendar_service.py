@@ -5,7 +5,8 @@ de entradas de calendario. Depende solo de puertos del dominio.
 """
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from app.domain.entities.calendar import CalendarEntry
@@ -117,7 +118,7 @@ class CalendarService:
     async def actualizar(
         self,
         entry_id: int,
-        datos: dict,
+        datos: dict[str, Any],
         usuario_id: int,
     ) -> CalendarEntry | None:
         """Actualiza una entrada de calendario y registra auditoría."""

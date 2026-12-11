@@ -2,6 +2,7 @@
 
 import logging
 from datetime import datetime
+from typing import Any
 
 from app.application.services.knowledge_render import aviso_a_documento
 from app.domain.entities.knowledge import KnowledgeDocument
@@ -96,7 +97,7 @@ class AvisoService:
         return creada
 
     async def actualizar(
-        self, aviso_id: int, datos: dict, usuario_id: int
+        self, aviso_id: int, datos: dict[str, Any], usuario_id: int
     ) -> AvisoEntry | None:
         """Actualiza un aviso y registra auditoría."""
         actualizada = await self._aviso.actualizar(aviso_id, datos, usuario_id)

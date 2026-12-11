@@ -19,4 +19,4 @@
 
 ## Canales digitales y servicios en línea
 - Portal web oficial: https://transitodegiron.com.co/ y cuenta oficial @transitogiron.
-- Servicios disponibles en el portal: PQR, formulario de contacto, trámite virtual, verifica tu solicitud, consulta general, deudas en línea, pagos de trámites en línea, inmovilizados y notificaciones web.
+- Servicios disponibles en el portal: PQR, formulario de contacto, trámite virtual, verifica tu solicitud, consulta general, deudas en línea, pagos de trámites en línea, inmovilizados y notificaciones web

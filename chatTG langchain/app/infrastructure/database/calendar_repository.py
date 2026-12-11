@@ -7,14 +7,15 @@ existente (pgvector_retriever, postgres_memory).
 
 import json
 import logging
-from datetime import datetime, timezone
-from typing import List
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import text
 
 from app.core.config import get_settings
 from app.domain.entities.calendar import CalendarEntry, TipoCalendario
 from app.domain.ports.calendar_port import CalendarPort
 from app.infrastructure.database.connection import create_database_engine
-from sqlalchemy import text
 
 LOGGER = logging.getLogger(__name__)
 
@@ -36,7 +37,7 @@ class CalendarRepositoryAdapter(CalendarPort):
         vigencia de la entrada.
         """
         fecha_dt = datetime.strptime(fecha, "%Y-%m-%d").replace(
-            tzinfo=timezone.utc
+            tzinfo=UTC
         )
 
         async with self._engine.connect() as conn:
@@ -69,10 +70,10 @@ class CalendarRepositoryAdapter(CalendarPort):
         tipo: TipoCalendario | None = None,
         limit: int = 50,
         offset: int = 0,
-    ) -> List[CalendarEntry]:
+    ) -> list[CalendarEntry]:
         """Lista entradas de calendario con filtros opcionales."""
         condiciones = ["1=1"]
-        params: dict = {"limit": limit, "offset": offset}
+        params: dict[str, Any] = {"limit": limit, "offset": offset}
 
         if tipo:
             condiciones.append("tipo = :tipo")
@@ -132,10 +133,10 @@ class CalendarRepositoryAdapter(CalendarPort):
                     "acto_soporte": entry.acto_soporte,
                     "prioridad": entry.prioridad,
                     "vigente_desde": entry.vigente_desde
-                    or datetime.now(timezone.utc),
+                    or datetime.now(UTC),
                     "vigente_hasta": entry.vigente_hasta,
-                    "creado_en": datetime.now(timezone.utc),
-                    "actualizado_en": datetime.now(timezone.utc),
+                    "creado_en": datetime.now(UTC),
+                    "actualizado_en": datetime.now(UTC),
                 },
             )
             row = result.fetchone()
@@ -148,12 +149,12 @@ class CalendarRepositoryAdapter(CalendarPort):
     async def update(
         self,
         entry_id: int,
-        datos: dict,
+        datos: dict[str, Any],
         usuario_id: int,
     ) -> CalendarEntry | None:
         """Actualiza una entrada de calendario."""
         set_parts = []
-        params: dict = {"entry_id": entry_id}
+        params: dict[str, Any] = {"entry_id": entry_id}
 
         for key, value in datos.items():
             if key in ("servicios_afectados",):
@@ -163,7 +164,7 @@ class CalendarRepositoryAdapter(CalendarPort):
                 set_parts.append(f"{key} = :{key}")
                 params[key] = value
 
-        params["actualizado_en"] = datetime.now(timezone.utc)
+        params["actualizado_en"] = datetime.now(UTC)
         set_parts.append("actualizado_en = :actualizado_en")
 
         async with self._engine.begin() as conn:
@@ -196,7 +197,7 @@ class CalendarRepositoryAdapter(CalendarPort):
             )
             return result.rowcount > 0
 
-    def _row_to_entry(self, row) -> CalendarEntry:
+    def _row_to_entry(self, row: Any) -> CalendarEntry:
         """Convierte una fila de BD en CalendarEntry."""
         return CalendarEntry(
             id=row[0],

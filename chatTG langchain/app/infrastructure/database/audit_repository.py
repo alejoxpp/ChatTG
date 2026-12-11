@@ -7,6 +7,7 @@ audit_log para trazabilidad de acciones del panel de edición.
 import json
 import logging
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import text
 
@@ -31,8 +32,8 @@ class AuditRepositoryAdapter(AuditPort):
         entidad: str,
         entidad_id: str,
         usuario_id: int | None = None,
-        datos_antes: dict | None = None,
-        datos_despues: dict | None = None,
+        datos_antes: dict[str, Any] | None = None,
+        datos_despues: dict[str, Any] | None = None,
         ip: str | None = None,
     ) -> AuditEntry:
         """Registra una acción de auditoría en la base de datos."""
@@ -93,7 +94,7 @@ class AuditRepositoryAdapter(AuditPort):
     ) -> list[AuditEntry]:
         """Lista entradas de auditoría con filtros opcionales."""
         condiciones = ["1=1"]
-        params: dict = {"limit": limit, "offset": offset}
+        params: dict[str, Any] = {"limit": limit, "offset": offset}
 
         if entidad:
             condiciones.append("entidad = :entidad")

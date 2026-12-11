@@ -1,6 +1,6 @@
 """Puerto de gestión de canales de atención."""
 
-from typing import Protocol
+from typing import Any, Protocol
 
 from app.domain.entities.sede_canal_aviso import CanalEntry, TipoCanal
 
@@ -18,7 +18,9 @@ class CanalPort(Protocol):
         """Crea un canal."""
         ...
 
-    async def actualizar(self, canal_id: int, datos: dict, usuario_id: int) -> CanalEntry | None:
+    async def actualizar(
+        self, canal_id: int, datos: dict[str, Any], usuario_id: int
+    ) -> CanalEntry | None:
         """Actualiza un canal."""
         ...
 

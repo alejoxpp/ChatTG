@@ -2,6 +2,7 @@
 
 import logging
 from datetime import datetime
+from typing import Any
 
 from app.application.services.knowledge_render import canal_a_documento
 from app.domain.entities.knowledge import KnowledgeDocument
@@ -92,7 +93,7 @@ class CanalService:
         return creada
 
     async def actualizar(
-        self, canal_id: int, datos: dict, usuario_id: int
+        self, canal_id: int, datos: dict[str, Any], usuario_id: int
     ) -> CanalEntry | None:
         """Actualiza un canal y registra auditoría."""
         actualizada = await self._canal.actualizar(canal_id, datos, usuario_id)

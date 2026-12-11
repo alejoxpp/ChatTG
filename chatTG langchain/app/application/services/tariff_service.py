@@ -7,7 +7,7 @@ versiones. Depende solo de puertos del dominio.
 import csv
 import io
 import logging
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from app.application.services.knowledge_render import tarifa_a_documento
@@ -186,8 +186,8 @@ class TariffService:
                     valor=valor,
                     moneda=moneda,
                     fuente=fuente,
-                    fecha_publicacion=datetime.utcnow(),
-                    vigente_desde=datetime.utcnow(),
+                    fecha_publicacion=datetime.now(UTC),
+                    vigente_desde=datetime.now(UTC),
                     vigente_hasta=None,
                     version=1,
                     es_borrado=False,

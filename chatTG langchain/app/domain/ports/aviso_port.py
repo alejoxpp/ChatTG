@@ -1,6 +1,6 @@
 """Puerto de gestión de avisos con vigencia."""
 
-from typing import Protocol
+from typing import Any, Protocol
 
 from app.domain.entities.sede_canal_aviso import AvisoEntry
 
@@ -21,7 +21,9 @@ class AvisoPort(Protocol):
         """Crea un aviso."""
         ...
 
-    async def actualizar(self, aviso_id: int, datos: dict, usuario_id: int) -> AvisoEntry | None:
+    async def actualizar(
+        self, aviso_id: int, datos: dict[str, Any], usuario_id: int
+    ) -> AvisoEntry | None:
         """Actualiza un aviso."""
         ...
 

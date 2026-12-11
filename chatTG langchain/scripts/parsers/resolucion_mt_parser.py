@@ -317,9 +317,13 @@ def parse_resolucion_pdf(pdf_path: Path, max_tokens: int = 800) -> list[Resoluci
 
         seccion = map_article_to_section(article_code)
         tramite = map_article_to_tramite(article_code)
-        header = build_mt_header(seccion=seccion, articulo=f"Artículo {article_code}", tramite=tramite)
+        header = build_mt_header(
+            seccion=seccion, articulo=f"Artículo {article_code}", tramite=tramite
+        )
 
-        for sub_body in _split_article_with_bridge(article_code, article_body, max_tokens=max_tokens):
+        for sub_body in _split_article_with_bridge(
+            article_code, article_body, max_tokens=max_tokens
+        ):
             full_text = f"{header}\n\n{sub_body}"
             chunks.append(
                 ResolucionChunk(
@@ -339,7 +343,8 @@ def render_resolucion_markdown(chunks: Sequence[ResolucionChunk]) -> str:
     blocks: list[str] = [
         "# Resolución 20233040017145 de 2023 — Ministerio de Transporte (Texto Limpio)",
         "",
-        "> **Alcance:** Nacional (`tenant_id = nacional`) | **Modifica:** Resolución 20223040045295 de 2022",
+        "> **Alcance:** Nacional (`tenant_id = nacional`) | "
+        "**Modifica:** Resolución 20223040045295 de 2022",
         "",
     ]
     for ch in chunks:

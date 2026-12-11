@@ -41,7 +41,10 @@ def test_query_classification_response_style_schema() -> None:
 def test_rag_prompt_removes_duplicate_two_section_template() -> None:
     """Verifica que el prompt de RAG_MODEL prohíbe dividir en dos listas repetitivas."""
     template = langchain_rag._RAG_SYSTEM_TEMPLATE
-    assert "no separes 'Qué debe presentar' de 'Validaciones en el sistema'" in template or "nunca separes 'Qué debe presentar' de 'Validaciones en el sistema'" in template
+    assert (
+        "no separes 'Qué debe presentar' de 'Validaciones en el sistema'" in template
+        or "nunca separes 'Qué debe presentar' de 'Validaciones en el sistema'" in template
+    )
     assert "Usa ÚNICAMENTE el artículo o numeral" in template
 
 

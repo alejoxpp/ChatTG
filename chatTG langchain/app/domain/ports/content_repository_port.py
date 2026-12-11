@@ -4,9 +4,8 @@ Define la interfaz para el ciclo de vida borrador > publicado > archivado de
 contenido gestionado desde el panel, con versiones y metadatos de editor.
 """
 
-from typing import Protocol
-
-from app.domain.entities.chat import Chunk
+import builtins
+from typing import Any, Protocol
 
 
 class ContentRepositoryPort(Protocol):
@@ -17,7 +16,7 @@ class ContentRepositoryPort(Protocol):
     negocio específicas de cada entidad.
     """
 
-    def get(self, entidad: str, entidad_id: str) -> dict | None:
+    def get(self, entidad: str, entidad_id: str) -> dict[str, Any] | None:
         """Recupera una entidad por su identificador.
 
         Args:
@@ -32,10 +31,10 @@ class ContentRepositoryPort(Protocol):
     def list(
         self,
         entidad: str,
-        filtros: dict | None = None,
+        filtros: dict[str, Any] | None = None,
         limit: int = 50,
         offset: int = 0,
-    ) -> list[dict]:
+    ) -> builtins.list[dict[str, Any]]:
         """Lista entidades de un tipo con filtros opcionales.
 
         Args:
@@ -49,7 +48,7 @@ class ContentRepositoryPort(Protocol):
         """
         ...
 
-    def create(self, entidad: str, datos: dict, usuario_id: int) -> dict:
+    def create(self, entidad: str, datos: dict[str, Any], usuario_id: int) -> dict[str, Any]:
         """Crea una nueva entidad en estado borrador.
 
         Args:
@@ -66,10 +65,10 @@ class ContentRepositoryPort(Protocol):
         self,
         entidad: str,
         entidad_id: str,
-        datos: dict,
+        datos: dict[str, Any],
         usuario_id: int,
         version: int | None = None,
-    ) -> dict:
+    ) -> dict[str, Any]:
         """Actualiza una entidad creando una nueva versión borrador.
 
         Args:
@@ -90,7 +89,7 @@ class ContentRepositoryPort(Protocol):
         entidad_id: str,
         usuario_id: int,
         recalcular_embedding: bool = False,
-    ) -> dict:
+    ) -> dict[str, Any]:
         """Publica una entidad (borrador > publicado).
 
         Para contenido basado en texto (chunks), recalcula embeddings de
@@ -111,7 +110,7 @@ class ContentRepositoryPort(Protocol):
         """
         ...
 
-    def archive(self, entidad: str, entidad_id: str, usuario_id: int) -> dict:
+    def archive(self, entidad: str, entidad_id: str, usuario_id: int) -> dict[str, Any]:
         """Archiva una entidad (publicado > archivado).
 
         Args:
@@ -124,7 +123,7 @@ class ContentRepositoryPort(Protocol):
         """
         ...
 
-    def restore(self, entidad: str, entidad_id: str, usuario_id: int) -> dict:
+    def restore(self, entidad: str, entidad_id: str, usuario_id: int) -> dict[str, Any]:
         """Restaura una entidad archivada a estado borrador.
 
         Args:
@@ -143,7 +142,7 @@ class ContentRepositoryPort(Protocol):
         entidad_id: str,
         version_origen: int,
         version_destino: int,
-    ) -> dict:
+    ) -> dict[str, Any]:
         """Calcula diferencias entre dos versiones de una entidad.
 
         Args:
@@ -158,7 +157,7 @@ class ContentRepositoryPort(Protocol):
         """
         ...
 
-    def versions(self, entidad: str, entidad_id: str) -> list[dict]:
+    def versions(self, entidad: str, entidad_id: str) -> builtins.list[dict[str, Any]]:
         """Lista todas las versiones de una entidad.
 
         Args:

@@ -251,7 +251,9 @@ def test_clasificador_y_substrings_rescatan_error_digitacion_y_licencia_transito
     )
     assert _correct_tramite_from_keywords(q, "licencia_conduccion") == "general_runt"
     assert (
-        _correct_tramite_from_keywords("Necesito duplicado de mi licencia de tránsito", "licencia_conduccion")
+        _correct_tramite_from_keywords(
+            "Necesito duplicado de mi licencia de tránsito", "licencia_conduccion"
+        )
         == "duplicado"
     )
     patterns = build_substring_patterns(q)

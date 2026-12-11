@@ -663,7 +663,10 @@ _ART_5371_SECTIONS: tuple[tuple[str, str, re.Pattern[str]], ...] = (
     (
         "carroceria",
         "Cambio de carrocería y documentos iniciales",
-        re.compile(r"(?=1\.Presentacion|2\.|verificaralaexistenciadelafacturaelectronicadecompra)", re.IGNORECASE),
+        re.compile(
+            r"(?=1\.Presentacion|2\.|verificaralaexistenciadelafacturaelectronicadecompra)",
+            re.IGNORECASE,
+        ),
     ),
     (
         "combustible",
@@ -718,7 +721,11 @@ def split_article_5_3_7_1(
     anchors: list[tuple[int, str, str]] = []
     markers: tuple[tuple[str, str, str], ...] = (
         ("carroceria", "Cambio de carrocería y solicitud general", "1.Presentacion"),
-        ("combustible", "Cambio de combustible (gas natural vehicular / GNV)", "3.Cuandocorresponda"),
+        (
+            "combustible",
+            "Cambio de combustible (gas natural vehicular / GNV)",
+            "3.Cuandocorresponda",
+        ),
         ("motor", "Cambio de motor", "verificaralafacturaelectronicadeventa"),
         ("color", "Cambio de color", "5.Cuandocorresponda"),
         ("blindaje", "Blindaje o desmonte de blindaje", "6.Cuandocorresponda"),

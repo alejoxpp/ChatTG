@@ -122,8 +122,10 @@ def get_voice_profile(tenant_id: str) -> TenantVoiceProfile:
         ),
         no_evidence_msg=(
             "No encontré información oficial suficiente sobre esa consulta específica. "
-            f"Le recomiendo confirmarlo directamente en la ventanilla o canales oficiales de {display_name}. "
-            "Si desea consultar otro trámite (como traspasos, licencias o matrículas), con gusto le ayudo."
+            "Le recomiendo confirmarlo directamente en la ventanilla o canales oficiales de "
+            f"{display_name}. "
+            "Si desea consultar otro trámite (como traspasos, licencias o matrículas), con gusto "
+            "le ayudo."
         ),
         generator_error_msg=(
             "En este momento no fue posible redactar una respuesta completa sobre su consulta. "
@@ -193,7 +195,8 @@ def detect_conversational_signals(
     elif sensitive == "hurto":
         hints.append(
             "Contexto sensible (hurto): abra con tacto breve "
-            "(ej. 'Lamentamos el inconveniente por el hurto de su vehículo.') y pase directo a los pasos."
+            "(ej. 'Lamentamos el inconveniente por el hurto de su vehículo.') y pase directo a "
+            "los pasos."
         )
     elif sensitive == "error_entidad":
         hints.append(

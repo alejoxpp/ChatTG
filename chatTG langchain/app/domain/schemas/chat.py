@@ -176,7 +176,8 @@ class QueryClassification(BaseModel):
         description=(
             "Formato conversacional adecuado: 'direct_answer' para preguntas de sí/no o dudas "
             "normativas puntuales; 'tariff_only' si solo pregunta precio; 'requirements_guide' "
-            "si pide requisitos/pasos completos de un trámite; 'follow_up' si continúa un turno previo."
+            "si pide requisitos/pasos completos de un trámite; 'follow_up' si continúa un turno "
+            "previo."
         ),
     )
     asks_for_requirements: bool = Field(

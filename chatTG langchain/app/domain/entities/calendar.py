@@ -9,7 +9,6 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
 
-
 TipoCalendario = Literal[
     "regular",
     "festivo",

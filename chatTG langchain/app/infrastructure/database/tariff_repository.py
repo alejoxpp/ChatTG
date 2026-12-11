@@ -6,6 +6,7 @@ El acceso usa raw SQL con SQLAlchemy async.
 
 import logging
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import text
 
@@ -38,7 +39,7 @@ class TariffRepositoryAdapter(TariffPort):
             "tramite = :tramite",
             "tipo_vehiculo = :tipo_vehiculo",
         ]
-        params: dict = {
+        params: dict[str, Any] = {
             "tramite": tramite,
             "tipo_vehiculo": tipo_vehiculo,
         }
@@ -90,7 +91,7 @@ class TariffRepositoryAdapter(TariffPort):
     ) -> list[TarifaEntry]:
         """Lista tarifas con filtros opcionales."""
         condiciones = ["es_borrado = FALSE"]
-        params: dict = {"limit": limit, "offset": offset}
+        params: dict[str, Any] = {"limit": limit, "offset": offset}
 
         if vigencia is not None:
             condiciones.append("vigencia = :vigencia")
@@ -184,7 +185,7 @@ class TariffRepositoryAdapter(TariffPort):
                 )
             return result.rowcount > 0
 
-    def _row_to_entry(self, row) -> TarifaEntry:
+    def _row_to_entry(self, row: Any) -> TarifaEntry:
         """Convierte una fila de BD en TarifaEntry."""
         return TarifaEntry(
             id=row[0],

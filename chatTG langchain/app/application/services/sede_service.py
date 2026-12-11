@@ -2,6 +2,7 @@
 
 import logging
 from datetime import datetime
+from typing import Any
 
 from app.application.services.knowledge_render import sede_a_documento
 from app.domain.entities.knowledge import KnowledgeDocument
@@ -97,7 +98,7 @@ class SedeService:
         return creada
 
     async def actualizar(
-        self, sede_id: int, datos: dict, usuario_id: int
+        self, sede_id: int, datos: dict[str, Any], usuario_id: int
     ) -> SedeEntry | None:
         """Actualiza una sede y registra auditoría."""
         actualizada = await self._sede.actualizar(sede_id, datos, usuario_id)

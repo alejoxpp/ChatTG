@@ -373,7 +373,8 @@ HYBRID_SEARCH_SQL = text(
                             AND s.metadata ->> 'sub_tramite' = 'color'
                        THEN 0.030
                        WHEN CAST(:sub_intent AS text) IN (
-                                'combustible', 'color', 'motor', 'carroceria', 'blindaje', 'regrabacion'
+                                'combustible', 'color', 'motor', 'carroceria', 'blindaje',
+                                'regrabacion'
                             )
                             AND s.metadata ->> 'articulo' = '5.3.7.1'
                             AND s.metadata ->> 'sub_tramite' IS NOT NULL

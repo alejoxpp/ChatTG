@@ -1003,7 +1003,8 @@ async def test_fallback_local_data_documentos_responde_como_hacer_traspaso() -> 
     )
     retriever = FakeRetriever([])  # Simula pgvector vacío o sin resultados
     generator = FakeAnswerGenerator(
-        "Para hacer el traspaso en Girón debe cumplir el Artículo 5.3.2.1; tarifa AUTO $283.004 COP."
+        "Para hacer el traspaso en Girón debe cumplir el Artículo 5.3.2.1; "
+        "tarifa AUTO $283.004 COP."
     )
     service = build_service(
         classifier=classifier,

@@ -6,5 +6,11 @@
   "tests/unit/test_uncovered_topics_and_fines_guard.py::test_detect_uncovered_transit_topic[tel\\xe9fono de la secretar\\xeda de tr\\xe1nsito-pico_y_placa_horarios]": true,
   "tests/unit/test_nvidia_factory.py::test_chat_factory_uses_configured_model_and_api_key": true,
   "tests/unit/test_nvidia_factory.py::test_embedding_factory_adapts_async_1024_dimension_query": true,
-  "tests/unit/test_uncovered_topics_and_fines_guard.py": true
+  "tests/unit/test_calendar_service.py": true,
+  "tests/unit/test_new_documents_ingestion.py": true,
+  "tests/unit/test_orchestrator_traspaso.py": true,
+  "tests/unit/test_soft_boost_and_fallback_sync.py": true,
+  "tests/unit/test_qa_v2_regressions.py::test_mt01_short_vehicle_followup_preserves_tramite_and_price": true,
+  "tests/unit/test_conversational_ux_style.py::test_orquestador_barrera1_sin_tuteo_y_propaga_style_hint": true,
+  "tests/test_widget_integration.py": true
 }

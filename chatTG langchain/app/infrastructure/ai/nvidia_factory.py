@@ -1,5 +1,7 @@
 """Adaptadores NVIDIA para los puertos de modelos y embeddings del dominio."""
 
+from typing import Any
+
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_nvidia_ai_endpoints import ChatNVIDIA, NVIDIAEmbeddings
 
@@ -20,7 +22,7 @@ def _get_api_key() -> str:
 def create_nvidia_chat_model(model_name: str) -> BaseChatModel:
     """Construye un modelo NVIDIA compatible con LangChain."""
     settings = get_settings()
-    kwargs: dict[str, object] = {
+    kwargs: dict[str, Any] = {
         "model": model_name,
         "api_key": _get_api_key(),
         "temperature": 0.0,

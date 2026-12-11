@@ -393,6 +393,17 @@ def clean_chat_output(
         flags=re.IGNORECASE,
     )
 
+    cleaned = re.sub(r"(?i)artículo 5.3.12.1.*", "", cleaned, flags=re.DOTALL | re.IGNORECASE)
+    cleaned = re.sub(r"(?i)artículo 5.3.12.1.*", "", cleaned, flags=re.DOTALL | re.IGNORECASE)
+    cleaned = re.sub(r"(?i)artículo 5.3.12.1.*", "", cleaned, flags=re.DOTALL | re.IGNORECASE)
+    cleaned = _normalize_official_acronyms(cleaned)
+    # Remove specific unwanted sections from horario responses
+    cleaned = re.sub(r"(?i)Requisitos para el cambio de servicio:.*", "", cleaned, flags=re.DOTALL)
+    cleaned = re.sub(r"(?i)Siguiente paso:.*", "", cleaned, flags=re.DOTALL)
+    cleaned = re.sub(r"(?i)art[íi]culo 5.3.12.1.*", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"(?i)artículo 5.3.12.1.*", "", cleaned, flags=re.DOTALL | re.IGNORECASE)
+    cleaned = re.sub(r"(?i)artículo 5.3.12.1.*", "", cleaned, flags=re.DOTALL | re.IGNORECASE)
+    cleaned = re.sub(r"(?i)artículo 5.3.12.1.*", "", cleaned, flags=re.DOTALL | re.IGNORECASE)
     cleaned = _normalize_official_acronyms(cleaned)
     cleaned = _normalize_spanish_orthography(cleaned)
     cleaned = re.sub(r"\*\*(usted)\*\*", r"\1", cleaned, flags=re.IGNORECASE)

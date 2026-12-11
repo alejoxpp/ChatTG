@@ -6,13 +6,14 @@ contra la tabla admin_users de PostgreSQL usando acceso asíncrono.
 
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
+from sqlalchemy import text
 
 from app.core.config import get_settings
 from app.domain.entities.admin import AdminSession, AdminUser
 from app.domain.ports.auth_port import AuthPort
 from app.infrastructure.database.connection import create_database_engine
-from sqlalchemy import text
 
 LOGGER = logging.getLogger(__name__)
 
@@ -54,12 +55,12 @@ class ApiKeyAuthAdapter(AuthPort):
             user=AdminUser(
                 id=user_id,
                 email=email,
-                rol=rol,  # type: ignore[arg-type]
+                rol=rol,
                 activo=activo,
                 creado_en=creado_en,
             ),
             api_key=api_key,
-            autenticado_en=datetime.now(timezone.utc),
+            autenticado_en=datetime.now(UTC),
         )
 
     def get_user_by_email(self, email: str) -> AdminUser | None:
@@ -84,7 +85,7 @@ class ApiKeyAuthAdapter(AuthPort):
         return AdminUser(
             id=user_id,
             email=email_val,
-            rol=rol,  # type: ignore[arg-type]
+            rol=rol,
             activo=activo,
             creado_en=creado_en,
         )
@@ -94,7 +95,10 @@ class ApiKeyAuthAdapter(AuthPort):
         if not user.activo:
             return False
         rol_permisos: dict[str, set[str]] = {
-            "admin": {"crear", "editar", "publicar", "archivar", "restaurar", "leer", "eliminar", "importar"},
+            "admin": {
+                "crear", "editar", "publicar", "archivar", "restaurar", "leer", "eliminar",
+                "importar",
+            },
             "editor": {"crear", "editar", "publicar", "archivar", "restaurar", "leer"},
             "solo_lectura": {"leer"},
         }
@@ -108,7 +112,7 @@ class ApiKeyAuthAdapter(AuthPort):
         self, api_key: str
     ) -> AdminSession | None:
         """Crea un usuario administrador inicial si no existe ninguno."""
-        from passlib.context import CryptContext
+        from passlib.context import CryptContext  # type: ignore[import-untyped]
 
         pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
         async with self._engine.begin() as conn:
@@ -141,10 +145,10 @@ class ApiKeyAuthAdapter(AuthPort):
             user=AdminUser(
                 id=user_id,
                 email=email,
-                rol=rol,  # type: ignore[arg-type]
+                rol=rol,
                 activo=activo,
                 creado_en=creado_en,
             ),
             api_key=api_key,
-            autenticado_en=datetime.now(timezone.utc),
+            autenticado_en=datetime.now(UTC),
         )

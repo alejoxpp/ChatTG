@@ -151,7 +151,9 @@ def _resolve_concepts_with_checksum(
                 artifact_indices.append(idx)
 
     if sum(numeric_values) == total:
-        was_cleaned = any(tokens[i].lower() in {"to", "lo", "i0", "l0", "o"} for i in artifact_indices)
+        was_cleaned = any(
+            tokens[i].lower() in {"to", "lo", "i0", "l0", "o"} for i in artifact_indices
+        )
         return tuple(numeric_values), True, was_cleaned
 
     # Probar convirtiendo los "10" (cero pegado al borde) a 0 si la suma cuadra.

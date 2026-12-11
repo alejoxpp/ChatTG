@@ -4,9 +4,9 @@ Estructuras puras, independientes de frameworks, usadas por la capa de aplicaci√
 para gestionar acceso al panel de edici√≥n con roles y trazabilidad de acciones.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,8 +51,8 @@ class AuditEntry:
     entidad: str
     entidad_id: str
     usuario_id: int | None = None
-    datos_antes: dict | None = None
-    datos_despues: dict | None = None
+    datos_antes: dict[str, Any] | None = None
+    datos_despues: dict[str, Any] | None = None
     ip: str | None = None
     fecha: datetime | None = None
 

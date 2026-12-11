@@ -8,7 +8,7 @@ Contrato de POST /api/v1/chat/messages no se modifica.
 """
 
 import logging
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
@@ -33,6 +33,9 @@ from app.application.services.pico_placa_service import PicoPlacaService
 from app.application.services.sede_service import SedeService
 from app.application.services.tariff_service import TariffService
 from app.core.config import get_settings
+from app.domain.entities.chunk import TipoChunk
+from app.domain.entities.sede_canal_aviso import TipoCanal
+from app.domain.entities.tariff import TipoVehiculo
 from app.domain.ports.audit_port import AuditPort
 from app.domain.schemas.admin import (
     AvisoCreate,
@@ -451,7 +454,7 @@ async def comparar_tarifas(
     resultado = await service.comparar_versiones(
         tenant_id="giron",
         tramite=tramite,
-        tipo_vehiculo=tipo_vehiculo,
+        tipo_vehiculo=cast(TipoVehiculo, tipo_vehiculo),
         vigencia_origen=vigencia_origen,
         vigencia_destino=vigencia_destino,
     )
@@ -631,7 +634,7 @@ async def crear_canal(
 ) -> CanalResponse:
     """Crea un canal de atención (editor o admin)."""
     creada = await service.crear(
-        tipo=datos.tipo,
+        tipo=cast(TipoCanal, datos.tipo),
         valor=datos.valor,
         activo=datos.activo,
         vigencia_desde=datos.vigencia_desde,
@@ -805,7 +808,9 @@ async def list_chunks(
 ) -> ChunkListResponse:
     """Lista los chunks de un documento con filtros opcionales."""
     entradas = await service.listar(
-        documento_id=documento_id, solo_editado=solo_editado, tipo=tipo
+        documento_id=documento_id,
+        solo_editado=solo_editado,
+        tipo=cast(TipoChunk | None, tipo),
     )
     return ChunkListResponse(
         total=len(entradas),
@@ -837,7 +842,7 @@ async def crear_chunk(
         documento_id=datos.documento_id,
         indice=datos.indice,
         contenido=datos.contenido,
-        tipo=datos.tipo,
+        tipo=cast(TipoChunk, datos.tipo),
         usuario_id=admin_session.user.id,
     )
     return ChunkResponse(

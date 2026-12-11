@@ -4,10 +4,9 @@ Estructuras puras, independientes de frameworks, usadas por la capa de aplicaci√
 para gestionar la tabla versionada de tarifas de tr√°nsito.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
-
 
 TipoVehiculo = Literal["AUTO", "MOTO", "MAQ", "SEMI"]
 

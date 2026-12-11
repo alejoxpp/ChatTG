@@ -12,13 +12,14 @@ proporcionar una respuesta basada en la normativa disponible.
 
 import logging
 import os
+import re
 import time
 import unicodedata
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.domain.entities.chat import Chunk
 from app.domain.entities.pico_placa import PicoPlacaEntry
@@ -40,6 +41,7 @@ from app.domain.services.intent_heuristics import (
     detect_uncovered_followup,
     detect_uncovered_transit_topic,
     detect_user_sentiment_tone,
+    is_horario_atencion_query,
     is_short_vehicle_followup,
 )
 from app.domain.services.jurisdiction_guard import (
@@ -88,6 +90,7 @@ _SOURCE_DISPLAY_NAMES: dict[str, str] = {
     "reporte_tarifas.pdf": "Tarifario Oficial de Tránsito de Girón",
     "res_20233040017145_limpio.md": "Resolución 20233040017145 de 2023",
     "20233040017145.pdf": "Resolución 20233040017145 de 2023",
+    "horario.md": "Horarios y Canales de Atención de la Secretaría de Tránsito de Girón",
 }
 
 
@@ -114,10 +117,64 @@ _DIAS_SEMANA_ES: tuple[str, ...] = (
 )
 
 
+_MESES_ES: tuple[str, ...] = (
+    "enero",
+    "febrero",
+    "marzo",
+    "abril",
+    "mayo",
+    "junio",
+    "julio",
+    "agosto",
+    "septiembre",
+    "octubre",
+    "noviembre",
+    "diciembre",
+)
+
+
+def _now_colombia() -> datetime:
+    """Retorna la fecha y hora actual en Colombia (America/Bogota, UTC-5)."""
+    try:
+        return datetime.now(ZoneInfo("America/Bogota"))
+    except ZoneInfoNotFoundError:
+        return datetime.now(timezone(timedelta(hours=-5)))
+
+
 def _sin_tildes(texto: str) -> str:
     """Minúsculas sin tildes para comparar días y palabras clave."""
     descompuesto = unicodedata.normalize("NFKD", texto.lower())
     return "".join(c for c in descompuesto if not unicodedata.combining(c))
+
+
+def _clasificar_tipo_consulta(mensaje: str) -> str | None:
+    """Clasifica el tipo de consulta para ajustar la respuesta del agente.
+
+    Returns:
+        - "pico_y_placa": si la consulta es sobre pico y placa
+        - "horarios": si la consulta es sobre horarios de atención (y no sobre un trámite)
+        - "trámite": si la consulta es sobre un trámite vehicular específico
+        - None: si no se puede determinar el tipo
+    """
+    bajo = mensaje.lower()
+
+    # 1. Pico y placa (palabra clave exacta)
+    if re.search(r"\bpico\s+y\s+placa\b", bajo):
+        return "pico_y_placa"
+
+    # 2. Horarios de atención (solo si NO hay trámite relacionado)
+    # Palabras clave de horarios/sede/canales
+    kw_horarios = r"\b(horario|sede|canal|atenci[oó]n|d[íe]as? ?abre|¿abre|¿horario)\b"
+    kw_trámite = r"\b(trámite|licencia|matrícula|traspaso|cancelación|cambio|renovación)\b"
+
+    if re.search(kw_horarios, bajo) and not re.search(kw_trámite, bajo):
+        return "horarios"
+
+    # 3. Trámite vehicular
+    if re.search(kw_trámite, bajo):
+        return "trámite"
+
+    return None
 
 
 class ChatOrchestratorService:
@@ -315,10 +372,10 @@ class ChatOrchestratorService:
                     uncovered_topic,
                 )
                 if uncovered_topic == "pico_y_placa":
-                    answer = await self._responder_pico_placa(llm_safe_message)
-                    if answer is not None:
+                    respuesta_pico = await self._responder_pico_placa(llm_safe_message)
+                    if respuesta_pico is not None:
                         return await self._finish(
-                            request, safe_message, answer, "ok", []
+                            request, safe_message, respuesta_pico, "ok", []
                         )
                     answer = (
                         f"No cuento con información oficial actualizada sobre pico y "
@@ -350,6 +407,39 @@ class ChatOrchestratorService:
                 return await self._finish(
                     request, safe_message, answer, "fallback", []
                 )
+
+        # ── Paso 2.6: Cortocircuito determinista para horarios de atención ──
+        if not short_followup and is_horario_atencion_query(llm_safe_message):
+            fecha_hoy = _now_colombia().strftime("%Y-%m-%d")
+            if self._calendar_port is not None:
+                calendario = await self._calendar_port.get_horario_vigente(
+                    tenant_id=request.tenant_id, fecha=fecha_hoy
+                )
+                if calendario is not None and calendario.tipo in (
+                    "cierre_total",
+                    "falla_temporal",
+                ):
+                    mensaje = (
+                        calendario.mensaje_publico
+                        or "La sede no está atendiendo hoy por cierre temporal."
+                    )
+                    return await self._finish(
+                        request,
+                        safe_message,
+                        mensaje,
+                        "fallback",
+                        sources=[],
+                    )
+            answer = self._responder_horarios_atencion(
+                persona.organism_name, llm_safe_message
+            )
+            return await self._finish(
+                request,
+                safe_message,
+                answer,
+                "ok",
+                [_normalize_source_name("horario.md")],
+            )
 
         # ── Paso 3: Clasificación estructurada (FAST_MODEL) ──────────────
         t0_classify = time.perf_counter()
@@ -901,15 +991,15 @@ class ChatOrchestratorService:
 
         lineas: list[str] = []
         for indice in range(7):
-            regla = por_dia.get(indice)
-            if regla is None:
+            regla_dia = por_dia.get(indice)
+            if regla_dia is None:
                 continue
             etiqueta = _DIAS_SEMANA_ES[indice].capitalize()
             if indice >= 5:
-                etiqueta = f"{etiqueta} {regla.fecha.day}"
-            if regla.horario_inicio and regla.horario_fin:
-                etiqueta += f" ({regla.horario_inicio} a {regla.horario_fin})"
-            lineas.append(f"- {etiqueta}: {regla.digitos or 'sin restricción'}")
+                etiqueta = f"{etiqueta} {regla_dia.fecha.day}"
+            if regla_dia.horario_inicio and regla_dia.horario_fin:
+                etiqueta += f" ({regla_dia.horario_inicio} a {regla_dia.horario_fin})"
+            lineas.append(f"- {etiqueta}: {regla_dia.digitos or 'sin restricción'}")
 
         if not lineas:
             return None
@@ -936,6 +1026,47 @@ class ChatOrchestratorService:
                 return f"{prefijo}\n\n{encabezado}\n" + "\n".join(lineas)
 
         return f"{encabezado}\n" + "\n".join(lineas)
+
+    @staticmethod
+    def _responder_horarios_atencion(organism_name: str, mensaje: str) -> str:
+        """Compone la respuesta estructurada de horarios de atención en trato de usted."""
+        hora = _now_colombia().hour
+        if 5 <= hora < 12:
+            saludo = "¡Buenos días!"
+        elif 12 <= hora < 18:
+            saludo = "¡Buenas tardes!"
+        else:
+            saludo = "¡Buenas noches!"
+
+        normalizado = _sin_tildes(mensaje)
+        mes_mencionado = next((m for m in _MESES_ES if m in normalizado), None)
+        if mes_mencionado:
+            saludo_linea = (
+                f"{saludo} A continuación le comparto los horarios de atención "
+                f"de la {organism_name} para {mes_mencionado}:"
+            )
+        else:
+            saludo_linea = (
+                f"{saludo} A continuación le comparto los horarios de atención "
+                f"de la {organism_name}:"
+            )
+
+        return "\n\n".join(
+            [
+                saludo_linea,
+                "- Sábado: 9:00 a. m. a 12:00 m.\n- Lunes a viernes: 8:00 a. m. a 5:00 p. m.",
+                (
+                    "Tenga en cuenta que los horarios pueden variar en días festivos "
+                    "o jornadas especiales, por lo que le recomendamos confirmar "
+                    "previamente a través de nuestros canales institucionales."
+                ),
+                (
+                    "Estamos a su disposición; si necesita más información, puede "
+                    "contactarnos al (607) 6917272 o visitarnos en Km 6 Autopista "
+                    "Girón – Bucaramanga. ¡Que tenga un excelente día!"
+                ),
+            ]
+        )
 
     async def _finish(
         self,
